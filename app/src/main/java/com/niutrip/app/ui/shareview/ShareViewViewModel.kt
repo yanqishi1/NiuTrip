@@ -32,6 +32,8 @@ data class ShareViewState(
     /** 视口 LOD 局部细点（按日合并去重），高缩放级别替换粗线。 */
     val detailDays: Map<LocalDate, List<PointLite>> = emptyMap(),
     val selectedDay: Int = -1,
+    val focusedCheckin: PointLite? = null,
+    val checkinFocusRequest: Int = 0,
     val gone: Boolean = false,
     val error: String? = null,
     val current: PointLite? = null,
@@ -85,7 +87,19 @@ class ShareViewViewModel(
         }
     }
 
-    fun selectDay(index: Int) = _state.update { it.copy(selectedDay = index) }
+    fun selectDay(index: Int) = _state.update { it.copy(selectedDay = index, focusedCheckin = null) }
+
+    /** 时间线始终展示全程；跨日点击先回到全程，同一点可重复定位。 */
+    fun focusCheckin(pointId: String) = _state.update { state ->
+        val dayIndex = state.days.indexOfFirst { day -> day.points.any { it.id == pointId && it.isCheckin } }
+        val point = state.days.getOrNull(dayIndex)?.points?.firstOrNull { it.id == pointId }
+            ?: return@update state
+        state.copy(
+            selectedDay = if (state.selectedDay == -1 || state.selectedDay == dayIndex) state.selectedDay else -1,
+            focusedCheckin = point,
+            checkinFocusRequest = state.checkinFocusRequest + 1,
+        )
+    }
     fun showLocationError(message: String) = _state.update { it.copy(locationError = message) }
     fun dismissLocationError() = _state.update { it.copy(locationError = null) }
     fun focusCurrentLocation() = viewModelScope.launch {

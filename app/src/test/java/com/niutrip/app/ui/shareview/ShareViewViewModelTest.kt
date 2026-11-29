@@ -1,5 +1,8 @@
 package com.niutrip.app.ui.shareview
 
+import com.niutrip.app.data.remote.PointDto
+import com.niutrip.app.data.remote.ShareDayDto
+import com.niutrip.app.ui.detail.checkinTimeline
 import com.niutrip.app.data.remote.ShareDataDto
 import com.niutrip.app.data.remote.ShareStatsDto
 import com.niutrip.app.data.remote.ShareTrackDto
@@ -49,4 +52,31 @@ class ShareViewViewModelTest {
         assertEquals("定位超时", viewModel.state.value.locationError)
         assertFalse(viewModel.state.value.locatingCurrent)
     }
+    @Test fun `timeline keeps all days and repeated cross-day clicks focus the selected checkin`() = runTest {
+        val early = PointDto("early", longitude = 113.3, latitude = 23.1,
+            point_time = "2026-03-01T08:00:00", point_source = "MANUAL", point_img_url = listOf("/photo.jpg"))
+        val late = early.copy(point_id = "late", point_time = "2026-03-02T08:00:00")
+        val auto = late.copy(point_id = "auto", point_source = "AUTO")
+        val api = object : StubApi() {
+            override suspend fun shareSave(token: String) = data.copy(days = listOf(
+                ShareDayDto("2026-03-01", listOf(early)), ShareDayDto("2026-03-02", listOf(late, auto))))
+        }
+        val vm = ShareViewViewModel("token", api) { LocResult.Failure("unused") }
+        vm.selectDay(0)
+        assertEquals(listOf("late", "early"), checkinTimeline(vm.state.value.days).map { it.point.id })
+        vm.focusCheckin("late")
+        assertEquals(-1, vm.state.value.selectedDay)
+        assertEquals("late", vm.state.value.focusedCheckin?.id)
+        assertEquals(listOf("/photo.jpg"), vm.state.value.focusedCheckin?.images)
+        vm.focusCheckin("late")
+        assertEquals(2, vm.state.value.checkinFocusRequest)
+        vm.selectDay(1)
+        vm.focusCheckin("late")
+        assertEquals(1, vm.state.value.selectedDay)
+        vm.selectDay(0)
+        assertEquals(null, vm.state.value.focusedCheckin)
+        vm.focusCheckin("auto")
+        assertEquals(3, vm.state.value.checkinFocusRequest)
+    }
+
 }

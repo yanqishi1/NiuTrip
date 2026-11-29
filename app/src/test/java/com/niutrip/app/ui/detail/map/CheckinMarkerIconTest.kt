@@ -16,6 +16,23 @@ import org.robolectric.annotation.GraphicsMode
 @Config(application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CheckinMarkerIconTest {
+    @Test fun `share markers use web pin colors and centered photo cards`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val d = context.resources.displayMetrics.density
+        val start = createShareEndpointArtwork(context, EndpointMarkerType.START)
+        val end = createShareEndpointArtwork(context, EndpointMarkerType.END)
+        val x = start.bitmap.width / 2
+        assertEquals(Color.rgb(0, 185, 107), start.bitmap.getPixel(x, (30 * d).toInt()))
+        assertEquals(Color.rgb(234, 67, 53), end.bitmap.getPixel(x, (30 * d).toInt()))
+        assertTrue(start.anchorV > .9f)
+        val photo = Bitmap.createBitmap(40, 60, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        val marker = createShareCheckinBitmap(context, true, photo)
+        assertEquals(Color.BLUE, marker.getPixel((28 * d).toInt(), (28 * d).toInt()))
+        assertTrue(marker.width > createShareCheckinBitmap(context, false, null).width)
+        assertEquals(36f, shareMarkerPresentationForZoom(9f).minHorizontalSpacingDp)
+        assertEquals(76f, shareMarkerPresentationForZoom(14f).minHorizontalSpacingDp)
+    }
+
     @Test fun `checkin marker renders thumbnail above its title`() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val thumbnail = Bitmap.createBitmap(40, 60, Bitmap.Config.ARGB_8888).apply {

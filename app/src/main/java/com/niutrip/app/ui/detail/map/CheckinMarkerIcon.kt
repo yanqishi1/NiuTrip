@@ -321,6 +321,7 @@ internal fun createCurrentLocationMarkerArtwork(
     context: Context,
     avatar: Bitmap?,
     endpointType: EndpointMarkerType? = null,
+    labelText: String? = null,
 ): CurrentLocationMarkerArtwork {
     val density = context.resources.displayMetrics.density
     val shadow = 4 * density
@@ -330,24 +331,26 @@ internal fun createCurrentLocationMarkerArtwork(
     val tailHeight = 9 * density
     val labelGap = 3 * density
     val labelHeight = 21 * density
-    val labelPaint = endpointType?.let {
+    val label = labelText ?: endpointType?.label
+    val labelColor = endpointType?.color ?: Color.rgb(0, 158, 91)
+    val labelPaint = label?.let {
         TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = it.color
+            color = labelColor
             textSize = TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_SP, 11f, context.resources.displayMetrics)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
     }
-    val labelWidth = endpointType?.let {
-        maxOf(42 * density, labelPaint!!.measureText(it.label) + 16 * density)
+    val labelWidth = label?.let {
+        maxOf(42 * density, labelPaint!!.measureText(it) + 16 * density)
     } ?: 0f
     val width = ceil(maxOf(outerSize + shadow * 2, labelWidth + shadow * 2)).toInt()
     val centerX = width / 2f
     val centerY = shadow + outerSize / 2f
     val tipY = centerY + outerSize / 2f + tailHeight
     val height = ceil(
-        if (endpointType == null) tipY + shadow
+        if (label == null) tipY + shadow
         else tipY + labelGap + labelHeight + shadow
     ).toInt()
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -400,7 +403,7 @@ internal fun createCurrentLocationMarkerArtwork(
         lineTo(centerX + 7 * density, centerY + outerRadius - 2 * density)
         close()
     }, green)
-    if (endpointType != null && labelPaint != null) {
+    if (label != null && labelPaint != null) {
         val labelTop = tipY + labelGap
         val labelRect = RectF(
             centerX - labelWidth / 2,
@@ -411,12 +414,12 @@ internal fun createCurrentLocationMarkerArtwork(
         val paper = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 249, 232) }
         canvas.drawRoundRect(labelRect, 8 * density, 8 * density, paper)
         canvas.drawRoundRect(labelRect, 8 * density, 8 * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = endpointType.color
+            color = labelColor
             style = Paint.Style.STROKE
             strokeWidth = 1.5f * density
         })
         val baseline = labelRect.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
-        canvas.drawText(endpointType.label, centerX, baseline, labelPaint)
+        canvas.drawText(label, centerX, baseline, labelPaint)
     }
     return CurrentLocationMarkerArtwork(
         bitmap = bitmap,
@@ -442,5 +445,56 @@ internal fun createAutoPointDotBitmap(context: Context, color: Int): Bitmap {
             style = Paint.Style.STROKE
             strokeWidth = stroke
         })
+    return bitmap
+}
+
+/** 分享地图的图钉与相机/照片卡片，尺寸和颜色取自网页分享页。 */
+internal fun createShareEndpointArtwork(context: Context, type: EndpointMarkerType): EndpointMarkerArtwork {
+    val d = context.resources.displayMetrics.density
+    val label = if (type == EndpointMarkerType.ROUND_TRIP) "起点 / 终点" else type.label
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(31, 41, 55); textSize = 11 * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+    }
+    val width = ceil(maxOf(32 * d, paint.measureText(label) + 18 * d)).toInt()
+    val height = ceil(44 * d).toInt()
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val x = width / 2f
+    canvas.drawRoundRect(RectF(d, d, width - d, 21 * d), 10 * d, 10 * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+    canvas.drawText(label, x, 15 * d, paint)
+    val pin = Path().apply {
+        moveTo(x, 42 * d); cubicTo(x - 21 * d, 26 * d, x - 4 * d, 20 * d, x, 25 * d)
+        cubicTo(x + 4 * d, 20 * d, x + 21 * d, 26 * d, x, 42 * d); close()
+    }
+    val color = when (type) {
+        EndpointMarkerType.START -> 0xFF00B96B.toInt()
+        EndpointMarkerType.END -> 0xFFEA4335.toInt()
+        EndpointMarkerType.ROUND_TRIP -> 0xFF9C27B0.toInt()
+    }
+    canvas.drawPath(pin, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+    canvas.drawPath(pin, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2 * d })
+    return EndpointMarkerArtwork(bitmap, .5f, 42 * d / height)
+}
+
+internal fun createShareCheckinBitmap(context: Context, showPhoto: Boolean, thumbnail: Bitmap?): Bitmap {
+    val d = context.resources.displayMetrics.density
+    val width = ceil((if (showPhoto) 56 else 29) * d).toInt()
+    val height = ceil((if (showPhoto) 68 else 29) * d).toInt()
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (showPhoto) 0xFFFFFAF0.toInt() else Color.WHITE }
+    val rect = RectF(2 * d, 2 * d, width - 2 * d, height - 2 * d)
+    canvas.drawRoundRect(rect, (if (showPhoto) 7 else 14) * d, (if (showPhoto) 7 else 14) * d, paint)
+    paint.color = if (showPhoto) 0xFF5D894A.toInt() else 0xFFF59E0B.toInt()
+    paint.style = Paint.Style.STROKE; paint.strokeWidth = 2 * d
+    canvas.drawRoundRect(rect, (if (showPhoto) 7 else 14) * d, (if (showPhoto) 7 else 14) * d, paint)
+    paint.style = Paint.Style.FILL; paint.textAlign = Paint.Align.CENTER
+    paint.textSize = (if (showPhoto) 10 else 11) * d; paint.typeface = Typeface.DEFAULT_BOLD
+    if (showPhoto && thumbnail != null) {
+        val size = minOf(thumbnail.width, thumbnail.height)
+        canvas.drawBitmap(thumbnail, Rect((thumbnail.width - size) / 2, (thumbnail.height - size) / 2,
+            (thumbnail.width + size) / 2, (thumbnail.height + size) / 2), RectF(7 * d, 7 * d, 49 * d, 49 * d), null)
+    }
+    canvas.drawText(if (showPhoto) "打卡" else "📷", width / 2f, (if (showPhoto) 61 else 19) * d, paint)
     return bitmap
 }

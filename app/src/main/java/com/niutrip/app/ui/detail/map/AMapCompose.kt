@@ -63,6 +63,9 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
     legacyDetailDays: Map<LocalDate, List<PointLite>> = emptyMap(),
     /** 相机静止回调：只更新本地视口/zoom，不触发网络。 */
     onCameraIdle: ((GeoBbox, Float) -> Unit)? = null,
+    latestAvatarUrl: String? = null,
+    showLatestAvatar: Boolean = false,
+    sharePresentation: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -73,7 +76,7 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
     val routeController = remember(mapView) { RouteOverlayController(routeRegistry) }
     var visibleViewport by remember { mutableStateOf<MapViewport?>(null) }
     var visibleZoom by remember { mutableFloatStateOf(mapView.map.cameraPosition.zoom) }
-    val markerPresentation = markerPresentationForZoom(visibleZoom)
+    val markerPresentation = if (sharePresentation) shareMarkerPresentationForZoom(visibleZoom) else markerPresentationForZoom(visibleZoom)
     // 分享查看页过渡：高缩放且有局部数据时按日期整组替换粗线（详情页不受影响）
     val legacyDetailActive = legacyDetailDays.isNotEmpty() && visibleZoom >= DETAIL_ZOOM
     val drawDays = remember(days, legacyDetailDays, legacyDetailActive) {
@@ -95,16 +98,18 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
     val renderedRoutePaths = remember(routePaths, detailViewport) {
         detailViewport?.let { routePathsInViewport(routePaths, it) } ?: routePaths
     }
-    val routeLimit = remember(renderedRoutePaths, detailViewport) {
-        if (detailViewport == null) {
+    val routeLimit = remember(renderedRoutePaths, detailViewport, sharePresentation) {
+        // 分享接口已抽稀；网页直接画返回点，原生端不再二次抽点改变路线形状。
+        if (sharePresentation) renderedRoutePaths.sumOf { it.points.size }
+        else if (detailViewport == null) {
             routePointBudget(renderedRoutePaths.asSequence()
                 .flatMap { it.points.asSequence() }.asIterable())
         } else {
             minOf(MAX_DETAIL_ROUTE_POINTS, renderedRoutePaths.sumOf { it.points.size })
         }
     }
-    val autoPointSpacingDp = autoPointSpacingDpForZoom(visibleZoom)
-    val autoPointLimit = autoPointLimitForZoom(visibleZoom)
+    val autoPointSpacingDp = if (sharePresentation) when { visibleZoom < 16 -> 14f; visibleZoom < 18 -> 11f; else -> 9f } else autoPointSpacingDpForZoom(visibleZoom)
+    val autoPointLimit = if (sharePresentation) Int.MAX_VALUE else autoPointLimitForZoom(visibleZoom)
     val dayIndexByDate = remember(days) {
         days.mapIndexed { index, day -> day.date to index }.toMap()
     }
@@ -147,6 +152,18 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
             val result = context.imageLoader.execute(request) as? SuccessResult
             result?.drawable?.toBitmap()
         }.getOrNull()
+    }
+    val latestAvatarData: Any = latestAvatarUrl?.takeIf(String::isNotBlank)?.let { absoluteMediaUrl(it) } ?: R.drawable.default_head
+    val latestAvatar by produceState<Bitmap?>(null, latestAvatarData, showLatestAvatar) {
+        if (showLatestAvatar) {
+            value = runCatching {
+                val request = ImageRequest.Builder(context).data(latestAvatarData).allowHardware(false).size(144).build()
+                (context.imageLoader.execute(request) as? SuccessResult)?.drawable?.toBitmap()
+            }.getOrNull() ?: runCatching {
+                val request = ImageRequest.Builder(context).data(R.drawable.default_head).allowHardware(false).size(144).build()
+                (context.imageLoader.execute(request) as? SuccessResult)?.drawable?.toBitmap()
+            }.getOrNull()
+        }
     }
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event -> when (event) {
@@ -207,7 +224,7 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
                     val limit = pathLimits[index]
                     val points = sampledRoutePoints(path.points, limit).map { LatLng(it.lat, it.lon) }
                     if (points.size >= 2) fresh += map.addPolyline(
-                        PolylineOptions().addAll(points).width(10f).color(dayColor(path.dayIndex).toInt()))
+                        PolylineOptions().addAll(points).width(if (sharePresentation) 5f * context.resources.displayMetrics.density else 10f).color(dayColor(path.dayIndex).toInt()))
                 }
                 // 新层 add 完成后再移除旧层（方案 §2.4.6）
                 overlays.legacyPolylines.forEach(Polyline::remove)
@@ -236,6 +253,7 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
             overlays.markerPresentation != markerPresentation || overlays.viewport != visibleViewport ||
             overlays.thumbnails !== thumbnails || overlays.current != current ||
             overlays.avatar !== currentAvatar || overlays.latest != latest ||
+            overlays.latestAvatar !== latestAvatar || overlays.showLatestAvatar != showLatestAvatar ||
             overlays.autoPointSpacingDp != autoPointSpacingDp || overlays.autoPointLimit != autoPointLimit ||
             overlays.showEndpoints != showEndpoints || overlays.showRouteEnd != showRouteEnd) {
         overlays.markers.forEach(Marker::remove)
@@ -258,14 +276,15 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
                 }
             }.orEmpty()
         } else emptyList()
-        val representedEndpointSpecs = current?.let { location ->
+        val representedEndpointSpecs = current?.takeUnless { sharePresentation }?.let { location ->
             endpointSpecs.filter { spec ->
                 RouteGeometry.distanceMeters(location.lat, location.lon, spec.point.lat, spec.point.lon) <= 50.0
             }
         }.orEmpty()
         val representedTypes = representedEndpointSpecs.map(EndpointSpec::type).toSet()
         val currentEndpointType = combinedEndpointType(representedTypes)
-        val endpointPointIds = endpointSpecs.mapTo(mutableSetOf()) { it.point.id }
+        val endpointPointIds = if (sharePresentation) listOfNotNull(coarsePoints.firstOrNull()?.id, coarsePoints.lastOrNull()?.id).toSet()
+            else endpointSpecs.mapTo(mutableSetOf()) { it.point.id }
         val reservedPositions = endpointSpecs.asSequence()
             .filterNot { it.type in representedTypes }
             .map { map.projection.toScreenLocation(LatLng(it.point.lat, it.point.lon)).toMarkerScreenPoint() }
@@ -288,7 +307,7 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
             points = checkinCandidates.map {
                 map.projection.toScreenLocation(LatLng(it.lat, it.lon)).toMarkerScreenPoint()
             },
-            reserved = reservedPositions,
+            reserved = if (sharePresentation) emptyList() else reservedPositions,
             minHorizontalPx = markerPresentation.minHorizontalSpacingDp * context.resources.displayMetrics.density,
             minVerticalPx = markerPresentation.minVerticalSpacingDp * context.resources.displayMetrics.density,
         ).mapTo(mutableSetOf()) { checkinCandidates[it].id }
@@ -309,7 +328,7 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
                 val thumbnail = point.images.firstOrNull()?.let { path ->
                     thumbnails[ThumbnailRequest(point.id, path)]
                 }
-                val icon = when (markerPresentation.checkinStyle) {
+                val icon = if (sharePresentation) createShareCheckinBitmap(context, visibleZoom >= 12 && point.images.isNotEmpty(), thumbnail) else when (markerPresentation.checkinStyle) {
                     CheckinMarkerStyle.HIDDEN -> null
                     CheckinMarkerStyle.COMPACT -> createCompactCheckinMarkerBitmap(context)
                     CheckinMarkerStyle.CARD -> createCheckinMarkerBitmap(
@@ -318,7 +337,7 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
                 if (icon == null) return@forEach
                 val marker = map.addMarker(MarkerOptions().position(position).title(point.name ?: "旅途打卡")
                     .icon(BitmapDescriptorFactory.fromBitmap(icon))
-                    .anchor(.5f, 1f))
+                    .anchor(.5f, if (sharePresentation) .5f else 1f))
                 overlays.markers += marker
                 pointLookup[marker.id] = point
             } else if (!point.isCheckin && point.id in visibleAutoIds) {
@@ -336,7 +355,7 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
             }
         }
         endpointSpecs.filterNot { it.type in representedTypes }.forEach { spec ->
-            val artwork = when (markerPresentation.endpointStyle) {
+            val artwork = if (sharePresentation) createShareEndpointArtwork(context, spec.type) else when (markerPresentation.endpointStyle) {
                 EndpointMarkerStyle.COMPACT -> createCompactEndpointMarkerArtwork(context, spec.type)
                 EndpointMarkerStyle.SIGN -> createEndpointMarkerArtwork(
                     context, spec.type, markerPresentation.endpointScale)
@@ -350,9 +369,18 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
             overlays.markers += marker
             pointLookup[marker.id] = spec.point
         }
-        latest?.takeIf { coarseVisibleDays.any { day -> day.points.any { point -> point.id == it.id } } }?.let {
+        latest?.takeIf { showLatestAvatar || coarseVisibleDays.any { day -> day.points.any { point -> point.id == it.id } } }?.let {
             val position = LatLng(it.lat, it.lon)
             overlays.circles += map.addCircle(CircleOptions().center(position).radius(35.0).fillColor(0x3300B96B).strokeColor(0xFF00B96B.toInt()).strokeWidth(3f))
+        }
+        if (showLatestAvatar && latest != null) {
+            val age = java.time.Duration.between(latest.time, java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai"))).toMinutes()
+            val relative = when { age < 1 -> "刚刚"; age < 60 -> "$age 分钟前"; age < 1440 -> "${age / 60} 小时前"; else -> "${age / 1440} 天前" }
+            val artwork = createCurrentLocationMarkerArtwork(context, latestAvatar, labelText = "最新位置 · ${relative}上报")
+            val marker = map.addMarker(MarkerOptions().position(LatLng(latest.lat, latest.lon))
+                .title("最新位置").icon(BitmapDescriptorFactory.fromBitmap(artwork.bitmap))
+                .anchor(artwork.anchorU, artwork.anchorV).zIndex(9f))
+            overlays.markers += marker
         }
         if (current != null) {
             val position = LatLng(current.lat, current.lon)
@@ -379,6 +407,8 @@ internal const val MAX_DETAIL_ROUTE_POINTS = 6_000
         overlays.current = current
         overlays.avatar = currentAvatar
         overlays.latest = latest
+        overlays.latestAvatar = latestAvatar
+        overlays.showLatestAvatar = showLatestAvatar
         overlays.autoPointSpacingDp = autoPointSpacingDp
         overlays.autoPointLimit = autoPointLimit
         overlays.showEndpoints = showEndpoints
@@ -485,6 +515,8 @@ private class MapOverlays {
     var current: PointLite? = null
     var avatar: Bitmap? = null
     var latest: PointLite? = null
+    var latestAvatar: Bitmap? = null
+    var showLatestAvatar = false
     var autoPointSpacingDp = 0f
     var autoPointLimit = 0
     var showEndpoints = false
@@ -785,4 +817,11 @@ internal fun routeEndpointTypes(
     !showRouteEnd -> listOf(EndpointMarkerType.START)
     samePoint -> listOf(EndpointMarkerType.ROUND_TRIP)
     else -> listOf(EndpointMarkerType.START, EndpointMarkerType.END)
+}
+
+/** 分享页缩放与去重规则对应 webapp/mapPresentation.ts。 */
+internal fun shareMarkerPresentationForZoom(zoom: Float): MarkerPresentation {
+    val spacing = when { zoom < 10 -> 36f; zoom < 12 -> 44f; zoom < 14 -> 64f; else -> 76f }
+    return MarkerPresentation(zoom >= 14, if (zoom < 12) CheckinMarkerStyle.COMPACT else CheckinMarkerStyle.CARD,
+        EndpointMarkerStyle.SIGN, 1f, 1f, spacing, spacing)
 }

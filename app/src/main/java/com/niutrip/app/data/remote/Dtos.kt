@@ -124,6 +124,7 @@ import kotlinx.serialization.Serializable
     val owner_username: String,
     val share_mode: String,
     val track_status: String? = null,
+    val owner_avatar: String? = null,
 )
 @Serializable data class ShareStatsDto(
     val point_count: Int,
