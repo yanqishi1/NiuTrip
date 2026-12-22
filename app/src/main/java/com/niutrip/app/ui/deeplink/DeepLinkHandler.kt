@@ -1,10 +1,11 @@
 package com.niutrip.app.ui.deeplink
 
 import android.net.Uri
+import com.niutrip.app.BuildConfig
 
 object DeepLinkHandler {
     fun parse(data: Uri?): String? {
-        if (data?.scheme != "https" || data.host != "niutrip.cn") return null
+        if (data?.scheme != "https" || data.host !in setOf("niutrip.cn", BuildConfig.SITE_HOST)) return null
         return parseTrackUri(data)
     }
 

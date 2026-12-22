@@ -5,6 +5,8 @@ plugins {
     id("org.jetbrains.kotlin.kapt")
 }
 
+val releaseSiteHost = providers.gradleProperty("RELEASE_SITE_HOST").get()
+
 android {
     namespace = "com.niutrip.app"
     compileSdk = 34
@@ -23,11 +25,15 @@ android {
         // 分享链接的对外域名（API_BASE_URL 是模拟器内部别名 10.0.2.2，外人打不开），
         // 可用 gradle 属性 SHARE_BASE_URL 覆盖，如 http://192.168.1.100:8000
         buildConfigField("String", "SHARE_BASE_URL", "\"${project.findProperty("SHARE_BASE_URL") ?: "http://127.0.0.1:8000"}\"")
+        manifestPlaceholders["SITE_HOST"] = releaseSiteHost
+        buildConfigField("String", "SITE_HOST", "\"$releaseSiteHost\"")
         manifestPlaceholders["AMAP_KEY"] = project.findProperty("AMAP_KEY")?.toString().orEmpty()
     }
 
     buildTypes {
         release {
+            buildConfigField("String", "API_BASE_URL", "\"https://$releaseSiteHost/api/\"")
+            buildConfigField("String", "SHARE_BASE_URL", "\"https://$releaseSiteHost\"")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
