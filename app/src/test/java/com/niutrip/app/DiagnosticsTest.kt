@@ -30,6 +30,32 @@ class DiagnosticsTest {
         assertEquals("test-session", TokenStore(app).token)
     }
 
+    @Test fun framesFollowCauseChainToApplicationFrames() {
+        val origin = IllegalStateException("origin")
+        origin.stackTrace = arrayOf(
+            StackTraceElement("android.os.Handler", "dispatchMessage", "Handler.java", 110),
+            StackTraceElement("com.niutrip.app.service.Recorder", "writeBatch", "Recorder.kt", 88))
+        val wrapper = RuntimeException("wrapper", origin)
+        wrapper.stackTrace = arrayOf(
+            StackTraceElement("android.app.ActivityThread", "main", "ActivityThread.java", 7600))
+        assertEquals(
+            listOf("com.niutrip.app.service.Recorder.writeBatch:88"),
+            Diagnostics.frames(wrapper))
+    }
+
+    @Test fun framesStopAtCauseCycles() {
+        val origin = RuntimeException("origin")
+        origin.stackTrace = arrayOf(
+            StackTraceElement("com.niutrip.app.service.Recorder", "writeBatch", "Recorder.kt", 88))
+        val wrapper = RuntimeException("wrapper", origin)
+        wrapper.stackTrace = arrayOf(
+            StackTraceElement("android.app.ActivityThread", "main", "ActivityThread.java", 7600))
+        origin.initCause(wrapper)
+        assertEquals(
+            listOf("com.niutrip.app.service.Recorder.writeBatch:88"),
+            Diagnostics.frames(wrapper))
+    }
+
     @Test fun crashSurvivesRestartAndRejectingDeletesIt() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val previous = Thread.getDefaultUncaughtExceptionHandler()

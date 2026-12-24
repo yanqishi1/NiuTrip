@@ -48,10 +48,26 @@ internal object Diagnostics {
     }
 
     // Never persist Throwable.message, HTTP bodies, query parameters or path identifiers.
-    fun frames(error: Throwable?) = error?.stackTrace.orEmpty().asSequence()
-        .filter { it.className.startsWith("com.niutrip.app.") }
-        .map { "${it.className}.${it.methodName}:${it.lineNumber}".replace(Regex("[^A-Za-z0-9_.$:<>+-]"), "_").take(160) }
-        .take(12).toList()
+    fun frames(error: Throwable?): List<String> {
+        if (error == null) return emptyList()
+        val chain = ArrayList<Throwable>(4)
+        val visited = HashSet<Throwable>()
+        var current: Throwable? = error
+        while (current != null && visited.add(current)) {
+            chain.add(current)
+            current = current.cause
+        }
+        val collected = ArrayList<String>(12)
+        for (level in chain.indices.reversed()) {  // Root cause carries the origin frame.
+            for (element in chain[level].stackTrace) {
+                if (collected.size == 12) return collected
+                if (!element.className.startsWith("com.niutrip.app.")) continue
+                collected.add("${element.className}.${element.methodName}:${element.lineNumber}"
+                    .replace(Regex("[^A-Za-z0-9_.$:<>+-]"), "_").take(160))
+            }
+        }
+        return collected
+    }
 
     @Synchronized
     fun record(kind: String, code: String, path: String = "", error: Throwable? = null) {
