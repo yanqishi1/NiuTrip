@@ -1,19 +1,24 @@
 package com.niutrip.app
 
-import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.CircularProgressIndicator
 import com.niutrip.app.ui.deeplink.DeepLinkHandler
 import com.niutrip.app.ui.nav.AppNav
 import com.niutrip.app.ui.theme.NiuTripTheme
 
 class MainActivity : ComponentActivity() {
     private val pendingToken = mutableStateOf<String?>(null)
-    private val clipboardToken = mutableStateOf<String?>(null)
-    private var lastClipboardText: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -21,50 +26,34 @@ class MainActivity : ComponentActivity() {
         val debugTrackId = if (BuildConfig.DEBUG) intent.getStringExtra("debug_track_id") else null
         setContent {
             NiuTripTheme {
-                AppNav(
-                    container = (application as NiuTripApp).container,
-                    pendingToken = pendingToken.value,
-                    clipboardToken = clipboardToken.value,
-                    debugTrackId = debugTrackId,
-                    consumeToken = { pendingToken.value = null },
-                    consumeClipboardToken = { clipboardToken.value = null },
-                )
+                val container = (application as NiuTripApp).container
+                val cleanup by container.cleanup.collectAsState()
+                var launched by rememberSaveable { mutableStateOf(container.launchFinished) }
+                if (!launched) LaunchScreen {
+                    container.launchFinished = true
+                    launched = true
+                }
+                else if (cleanup != AppContainer.Cleanup.READY) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (cleanup == AppContainer.Cleanup.BUSY) CircularProgressIndicator()
+                        else Button(container::retryCleanup) { Text("重试清理本机账号数据") }
+                    }
+                } else Box {
+                    AppNav(
+                        container = container,
+                        pendingToken = pendingToken.value,
+                        debugTrackId = debugTrackId,
+                        consumeToken = { pendingToken.value = null },
+                    )
+                    NoticeBanner(container)
+                }
             }
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        inspectClipboard()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) inspectClipboard()
-    }
-
-    private fun inspectClipboard() {
-        val clipboard = getSystemService(ClipboardManager::class.java)
-        val text = runCatching {
-            clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
-        }.getOrNull()
-        if (text == null || text == lastClipboardText) return
-        val parsed = DeepLinkHandler.parseSharedText(text)
-        when {
-            parsed == null -> lastClipboardText = text
-            pendingToken.value == null -> {
-                lastClipboardText = text
-                clipboardToken.value = parsed
-            }
-            pendingToken.value == parsed -> lastClipboardText = text
-            // 先处理本次深链；剪切板里的另一条链接留待弹窗关闭后再次检测。
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        clipboardToken.value = null
         pendingToken.value = DeepLinkHandler.parse(intent.data)
     }
 }

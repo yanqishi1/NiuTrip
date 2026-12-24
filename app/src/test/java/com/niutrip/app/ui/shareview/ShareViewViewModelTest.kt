@@ -1,5 +1,7 @@
 package com.niutrip.app.ui.shareview
 
+import com.niutrip.app.core.GeoBbox
+import com.niutrip.app.data.remote.ApiException
 import com.niutrip.app.data.remote.PointDto
 import com.niutrip.app.data.remote.ShareDayDto
 import com.niutrip.app.ui.detail.checkinTimeline
@@ -29,6 +31,30 @@ class ShareViewViewModelTest {
         track = ShareTrackDto("t1", "分享轨迹", "", null, null, "AUTO", "好友", "PUBLIC"),
         stats = ShareStatsDto(0, 0, 0),
     )
+
+    @Test fun expiredAndRejectedSharesHaveDifferentMessages() = runTest {
+        for (rejected in listOf(false, true)) {
+            val api = object : StubApi() {
+                override suspend fun shareSave(token: String): Nothing =
+                    throw ApiException(404, "审核未通过", shareRejected = rejected)
+            }
+            val vm = ShareViewViewModel("token", api) { LocResult.Failure("unused") }
+            assertEquals(if (rejected) "审核未通过" else "链接已失效", vm.state.value.goneMessage)
+            assertEquals(true, vm.state.value.gone)
+        }
+    }
+
+    @Test fun rejectionClearsLoadedTrackAndShowsReason() = runTest {
+        val api = object : StubApi() {
+            override suspend fun shareSave(token: String) = data
+            override suspend fun sharePoints(token: String, bbox: String): Nothing =
+                throw ApiException(404, "审核未通过", shareRejected = true)
+        }
+        val vm = ShareViewViewModel("token", api) { LocResult.Failure("unused") }
+        assertEquals(data, vm.state.value.data)
+        vm.onCameraIdle(GeoBbox(113.0, 23.0, 114.0, 24.0), 18f)
+        assertEquals(ShareViewState(loading = false, gone = true, goneMessage = "审核未通过"), vm.state.value)
+    }
 
     @Test fun `shared track location button focuses current position`() = runTest {
         val api = object : StubApi() {

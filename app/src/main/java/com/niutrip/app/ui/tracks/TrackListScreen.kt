@@ -62,11 +62,11 @@ import kotlin.math.roundToInt
             viewModel.consumeNotice()
         }
     }
-    Scaffold(topBar = { TopAppBar(title = { Text("轨迹", fontWeight = FontWeight.Bold) }, actions = { IconButton(onClick = viewModel::refresh) { Icon(Icons.Default.Refresh, "刷新") } }) },
+    Scaffold(topBar = { CenterAlignedTopAppBar(title = { Text("轨迹", fontWeight = FontWeight.Bold) }, actions = { IconButton(onClick = viewModel::refresh) { Icon(Icons.Default.Refresh, "刷新") } }) },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             val addingShared = state.selected == TrackScope.SHARED
-            FloatingActionButton(onClick = if (addingShared) viewModel::openImportDialog else onCreate, containerColor = Green500, contentColor = Color.White) {
+            FloatingActionButton(onClick = if (addingShared) viewModel::openImportDialog else onCreate, containerColor = Green500, contentColor = Color.White, shape = androidx.compose.foundation.shape.CircleShape) {
                 Icon(Icons.Default.Add, if (addingShared) "添加分享轨迹" else "创建轨迹")
             }
         }) { padding ->

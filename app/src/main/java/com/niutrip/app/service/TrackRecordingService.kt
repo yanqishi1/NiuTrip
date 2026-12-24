@@ -35,10 +35,14 @@ class TrackRecordingService : Service() {
         if (trackId == null) { stopSelf(); return START_NOT_STICKY }
         val name = intent?.getStringExtra(EXTRA_TRACK_NAME) ?: saved?.second.orEmpty()
         val mode = intent?.getStringExtra(EXTRA_MODE) ?: saved?.third ?: "AUTO"
+        val container = (application as NiuTripApp).container
+        if (mode != "AUTO" || !container.tokenStore.acceptedRecordingNotice("AUTO")) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         saveActive(trackId, name, mode)
         startForeground(NOTIFICATION_ID, notification(name))
         recordingJob?.cancel()
-        val container = (application as NiuTripApp).container
         recordingJob = scope.launch {
             val recorder = Recorder(container.locationSource, container.db.pendingPointDao(),
                 afterCollect = { container.syncRepository.flushOnce() },
@@ -49,12 +53,9 @@ class TrackRecordingService : Service() {
                 onStateChanged = { saveMotionState(trackId, it) },
                 initialPoint = lastPoint(trackId),
                 initialState = lastMotionState(trackId))
-            if (mode == "MANUAL") {
-                // 手动模式：开始时采一个首点即结束（collectOnce 内部会触发一次补传）
-                recorder.collectOnce(trackId); stopSelf()
-            } else recorder.runLoop(trackId, SignificantMotionMonitor(this@TrackRecordingService).events())
+            recorder.runLoop(trackId, SignificantMotionMonitor(this@TrackRecordingService).events())
         }
-        return if (mode == "MANUAL") START_NOT_STICKY else START_STICKY
+        return START_STICKY
     }
 
     override fun onDestroy() {
@@ -140,7 +141,9 @@ class TrackRecordingService : Service() {
 
         fun resumeIfActive(context: Context) {
             active(context)?.takeIf { it.third == "AUTO" && !isPaused(context) }?.let { (id, name, mode) ->
-                start(context, id, name, mode)
+                if (com.niutrip.app.data.TokenStore(context).acceptedRecordingNotice("AUTO")) {
+                    start(context, id, name, mode)
+                } else pause(context, id, name, mode)
             }
         }
 

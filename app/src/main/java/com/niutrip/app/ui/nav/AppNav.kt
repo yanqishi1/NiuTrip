@@ -12,7 +12,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import com.niutrip.app.AppContainer
 import com.niutrip.app.service.TrackRecordingService
@@ -26,7 +25,7 @@ import com.niutrip.app.ui.checkin.ImageCompressor
 import com.niutrip.app.ui.detail.TrackDetailScreen
 import com.niutrip.app.ui.detail.TrackDetailViewModel
 import com.niutrip.app.ui.deeplink.IncomingShareDecision
-import com.niutrip.app.ui.deeplink.IncomingShareViewModel
+import com.niutrip.app.ui.deeplink.inspectIncomingShare
 import com.niutrip.app.ui.profile.ProfileScreen
 import com.niutrip.app.ui.profile.ProfileViewModel
 import com.niutrip.app.ui.share.PosterEditorScreen
@@ -60,12 +59,11 @@ private data class Tab(val label: String, val route: String, val icon: ImageVect
 @Composable fun AppNav(
     container: AppContainer,
     pendingToken: String?,
-    clipboardToken: String?,
     debugTrackId: String? = null,
     consumeToken: () -> Unit,
-    consumeClipboardToken: () -> Unit,
 ) {
     val nav = rememberNavController()
+    val startRoute = remember { if (container.tokenStore.token == null) Routes.LOGIN else Routes.TRACKS }
     val entry by nav.currentBackStackEntryAsState()
     val destination = entry?.destination
     val currentUserAvatarUrl by container.tokenStore.avatarUrl.collectAsState()
@@ -73,22 +71,27 @@ private data class Tab(val label: String, val route: String, val icon: ImageVect
     val showBar = destination?.route in tabs.map(Tab::route)
     var shareTrackId by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(pendingToken, container.tokenStore.token) {
-        if (pendingToken != null && container.tokenStore.token == null) nav.navigate(Routes.LOGIN)
+    val session by container.tokenStore.session.collectAsState()
+    LaunchedEffect(session) {
+        if (session == null && nav.currentDestination?.route != Routes.LOGIN) {
+            shareTrackId = null
+            TrackRecordingService.stop(nav.context)
+            nav.navigate(Routes.LOGIN) { popUpTo(nav.graph.id) { inclusive = true } }
+        }
     }
     LaunchedEffect(debugTrackId) {
         if (debugTrackId != null && container.tokenStore.token != null) nav.navigate(Routes.detail(debugTrackId))
     }
 
     Scaffold(bottomBar = {
-        if (showBar) NavigationBar {
+        if (showBar) NavigationBar(containerColor = androidx.compose.ui.graphics.Color.White) {
             tabs.forEach { tab -> NavigationBarItem(selected = destination?.hierarchy?.any { it.route == tab.route } == true,
-                onClick = { nav.navigate(tab.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
+                onClick = { nav.navigate(tab.route) { popUpTo(Routes.TRACKS) { saveState = true }; launchSingleTop = true; restoreState = true } },
                 icon = { Icon(tab.icon, tab.label) }, label = { Text(tab.label) },
                 colors = NavigationBarItemDefaults.colors(selectedIconColor = Green700, selectedTextColor = Green700, indicatorColor = Green50)) }
         }
     }) { outerPadding ->
-        NavHost(nav, startDestination = if (container.tokenStore.token == null) Routes.LOGIN else Routes.TRACKS, modifier = Modifier.padding(outerPadding)) {
+        NavHost(nav, startDestination = startRoute, modifier = Modifier.padding(outerPadding)) {
             composable(Routes.LOGIN) {
                 val vm: LoginViewModel = viewModel(factory = ViewModelFactory { LoginViewModel(container.authRepository) })
                 LoginScreen(vm) { nav.navigate(Routes.TRACKS) { popUpTo(Routes.LOGIN) { inclusive = true } } }
@@ -114,7 +117,7 @@ private data class Tab(val label: String, val route: String, val icon: ImageVect
                         container.syncRepository, ImageCompressor(nav.context),
                         recordSharedView = readOnly)
                 })
-                TrackDetailScreen(vm, readOnly, currentUserAvatarUrl, nav::popBackStack, { nav.navigate(Routes.checkin(it)) }, { shareTrackId = it },
+                TrackDetailScreen(vm, container, readOnly, currentUserAvatarUrl, nav::popBackStack, { nav.navigate(Routes.checkin(it)) }, { shareTrackId = it },
                     { trackId, name, mode -> TrackRecordingService.start(nav.context, trackId, name, mode) },
                     { trackId, name, mode -> TrackRecordingService.pause(nav.context, trackId, name, mode) },
                     { trackId -> TrackRecordingService.isPaused(nav.context, trackId) },
@@ -139,11 +142,11 @@ private data class Tab(val label: String, val route: String, val icon: ImageVect
                 val vm: ShareViewViewModel = viewModel(key = "share-view-$token", factory = ViewModelFactory {
                     ShareViewViewModel(token, container.api, container.locationSource)
                 })
-                ShareViewScreen(vm, currentUserAvatarUrl, nav::popBackStack)
+                ShareViewScreen(vm, container.api, currentUserAvatarUrl, nav::popBackStack)
             }
             composable(Routes.PROFILE) {
-                val vm: ProfileViewModel = viewModel(factory = ViewModelFactory { ProfileViewModel(container.api, container.tokenStore, ImageCompressor(nav.context)) })
-                ProfileScreen(vm) { TrackRecordingService.stop(nav.context); nav.navigate(Routes.LOGIN) { popUpTo(nav.graph.id) { inclusive = true } } }
+                val vm: ProfileViewModel = viewModel(factory = ViewModelFactory { ProfileViewModel(container.api, container.tokenStore, ImageCompressor(nav.context), container::deleteAccount) })
+                ProfileScreen(vm, container.api) { TrackRecordingService.stop(nav.context) }
             }
         }
     }
@@ -155,22 +158,25 @@ private data class Tab(val label: String, val route: String, val icon: ImageVect
         ShareSheet(vm, onDismiss = { shareTrackId = null },
             onEditImage = { shareTrackId = null; nav.navigate(Routes.poster(id)) })
     }
-    val incomingShareToken = pendingToken ?: clipboardToken
+    val incomingShareToken = pendingToken
     if (incomingShareToken != null && container.tokenStore.token != null && destination?.route != Routes.LOGIN) {
-        val fromClipboard = pendingToken == null && clipboardToken != null
         val dismissIncomingShare = {
             consumeToken()
-            consumeClipboardToken()
         }
-        val inspectViewModel: IncomingShareViewModel = viewModel(
-            key = "incoming-share-${if (fromClipboard) "clipboard" else "link"}-$incomingShareToken",
-            factory = ViewModelFactory {
-                IncomingShareViewModel(incomingShareToken, container.api, ignoreAlreadySaved = fromClipboard)
-            },
-        )
-        val decision by inspectViewModel.decision.collectAsState()
+        val decision = key(incomingShareToken) {
+            produceState(IncomingShareDecision.CHECKING) {
+                value = inspectIncomingShare(incomingShareToken, container.api, false)
+            }.value
+        }
         if (decision == IncomingShareDecision.IGNORE) {
             LaunchedEffect(incomingShareToken) { dismissIncomingShare() }
+        } else if (decision == IncomingShareDecision.REJECTED) {
+            AlertDialog(
+                onDismissRequest = dismissIncomingShare,
+                title = { Text("分享已停止") },
+                text = { Text("轨迹内容未通过审核，已停止分享。") },
+                confirmButton = { TextButton(onClick = dismissIncomingShare) { Text("知道了") } },
+            )
         } else if (decision == IncomingShareDecision.PROMPT) {
             AlertDialog(
                 onDismissRequest = dismissIncomingShare,

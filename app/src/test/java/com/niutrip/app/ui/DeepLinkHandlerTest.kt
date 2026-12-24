@@ -12,6 +12,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class DeepLinkHandlerTest {
+    @Test fun generatedHttpsLinksOpenInTheSameEnvironment() {
+        val url = com.niutrip.app.BuildConfig.SHARE_BASE_URL
+        if (url.startsWith("https://")) assertEquals("track", DeepLinkHandler.parse(Uri.parse("$url/t/track")))
+    }
+
     @Test fun `parses only niutrip track links`() {
         assertEquals("abc123", DeepLinkHandler.parse(Uri.parse("https://niutrip.cn/t/abc123/")))
         assertNull(DeepLinkHandler.parse(Uri.parse("https://niutrip.cn/other/abc123")))

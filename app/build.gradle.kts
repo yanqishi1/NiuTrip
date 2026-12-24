@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -31,6 +33,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // App Links and the parser must use the same origin as generated links.
+            val host = URI(providers.gradleProperty("SHARE_BASE_URL").orElse("http://127.0.0.1:8000").get()).host
+                ?: error("SHARE_BASE_URL 缺少域名")
+            manifestPlaceholders["SITE_HOST"] = host
+            buildConfigField("String", "SITE_HOST", "\"$host\"")
+        }
         release {
             buildConfigField("String", "API_BASE_URL", "\"https://$releaseSiteHost/api/\"")
             buildConfigField("String", "SHARE_BASE_URL", "\"https://$releaseSiteHost\"")

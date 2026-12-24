@@ -8,6 +8,17 @@ import retrofit2.HttpException
 import retrofit2.Response
 
 class ApiErrorTest {
+    @Test fun rejectedShare() = runTest {
+        val failure = runCatching {
+            apiCall<Unit> {
+                throw HttpException(Response.error<Unit>(400,
+                    """{"code":"SHARE_REJECTED","detail":"请修改备注"}""".toResponseBody()))
+            }
+        }.exceptionOrNull() as ApiException
+        assertEquals(true, failure.shareRejected)
+        assertEquals("请修改备注", failure.message)
+    }
+
     @Test fun `retry interval survives HTTP error parsing`() = runTest {
         val error = try {
             apiCall<Unit> {

@@ -20,7 +20,11 @@ import kotlinx.serialization.Serializable
     val email: String? = null,
     val email_code: String? = null,
     val sms_code: String? = null,
+    val policy_version: String? = null,
 )
+@Serializable data class ReportIn(val track_id: String, val reason: String, val details: String)
+@Serializable data class BlockIn(val track_id: String)
+@Serializable data class DeleteAccountIn(val password: String)
 @Serializable data class EmailCodeIn(val email: String)
 @Serializable data class SmsCodeIn(val phone: String, val purpose: String)
 @Serializable data class SmsLoginIn(val phone: String, val sms_code: String)
@@ -111,6 +115,7 @@ import kotlinx.serialization.Serializable
     val previous: String? = null,
     val results: List<PointDto>,
 )
+@Serializable data class AppealIn(val message: String)
 @Serializable data class ShareIn(val share_mode: String)
 @Serializable data class ShareOut(val share_mode: String, val share_url: String? = null)
 @Serializable data class ShareInspectOut(val is_owner: Boolean, val is_saved: Boolean = false)

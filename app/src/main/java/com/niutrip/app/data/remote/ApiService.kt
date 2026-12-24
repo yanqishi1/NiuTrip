@@ -4,12 +4,25 @@ import okhttp3.MultipartBody
 import retrofit2.Response
 import retrofit2.http.*
 
+@kotlinx.serialization.Serializable
+data class AppNotice(val id: Long, val title: String, val body: String)
+
 interface ApiService {
+    @POST("user/reports/") suspend fun report(@Body body: ReportIn): DetailOut
+    @POST("user/blocks/") suspend fun block(@Body body: BlockIn)
+    @GET("user/blocks/") suspend fun blocks(): List<UserDto>
+    @DELETE("user/blocks/{id}/") suspend fun unblock(@Path("id") id: String)
+    @POST("user/account-deletion/") suspend fun deleteAccount(
+        @Header("Authorization") auth: String, @Header("X-Deletion-Request-ID") requestId: String,
+        @Body body: DeleteAccountIn)
+
     @POST("auth/register/") suspend fun register(@Body body: RegisterIn): LoginOut
     @POST("auth/email-code/") suspend fun sendEmailCode(@Body body: EmailCodeIn): VerificationCodeOut
     @POST("auth/sms-code/") suspend fun sendSmsCode(@Body body: SmsCodeIn): VerificationCodeOut
     @POST("auth/sms-login/") suspend fun smsLogin(@Body body: SmsLoginIn): LoginOut
     @POST("auth/login/") suspend fun login(@Body body: LoginIn): LoginOut
+    @POST("user/client-activity/") suspend fun reportActivity()
+    @POST("user/notices/claim/") suspend fun claimNotice(@Header("Authorization") auth: String): Response<AppNotice>
     @GET("user/profile/") suspend fun profile(): UserDto
     @PUT("user/profile/") suspend fun updateProfile(@Body body: ProfileUpdateIn): UserDto
     @PUT("user/password/") suspend fun changePassword(@Body body: PasswordIn): DetailOut
@@ -51,6 +64,7 @@ interface ApiService {
         @Path("trackId") trackId: String, @Body body: ShareAnnotationsIn,
     ): ShareAnnotationsOut
     @DELETE("tracks/{trackId}/points/{pointId}/") suspend fun deletePoint(@Path("trackId") trackId: String, @Path("pointId") pointId: String)
+    @POST("tracks/{trackId}/appeal/") suspend fun appealShare(@Path("trackId") id: String, @Body body: AppealIn)
     @POST("tracks/{trackId}/share/") suspend fun share(@Path("trackId") id: String, @Body body: ShareIn): ShareOut
     @DELETE("tracks/{trackId}/share/") suspend fun revokeShare(@Path("trackId") id: String): Response<Unit>
     @GET("share/{token}/inspect/") suspend fun inspectShare(@Path("token") token: String): ShareInspectOut

@@ -63,6 +63,7 @@ private data class TimelinePhotoGallery(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun TrackDetailScreen(
     viewModel: TrackDetailViewModel,
+    container: com.niutrip.app.AppContainer,
     readOnly: Boolean,
     currentUserAvatarUrl: String?,
     onBack: () -> Unit,
@@ -77,12 +78,24 @@ private data class TimelinePhotoGallery(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val trackId = state.track?.track_id
+    val tokens = container.tokenStore
+    var pendingAction by remember(trackId) { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    fun withNotice(mode: String, action: () -> Unit) {
+        if (tokens.acceptedRecordingNotice(mode)) action() else pendingAction = mode to action
+    }
+    pendingAction?.let { (mode, action) ->
+        com.niutrip.app.ui.common.RecordingNotice(mode == "AUTO", {
+            pendingAction = null
+            tokens.acceptRecordingNotice(mode)
+            action()
+        }, { pendingAction = null })
+    }
     var recordingPaused by remember(trackId) {
         mutableStateOf(trackId?.let(isServicePaused) == true)
     }
     val automaticRecording = !readOnly && state.track?.track_status == "RECORDING" &&
         state.track?.track_record_mode == "AUTO"
-    val backgroundRecording = automaticRecording && !recordingPaused
+    val backgroundRecording = automaticRecording && !recordingPaused && tokens.acceptedRecordingNotice("AUTO")
     val permissionChecker = remember(context) { AndroidPermissionChecker(context) }
     var permissionRefresh by remember { mutableIntStateOf(0) }
     var showRecordingPermissions by remember { mutableStateOf(false) }
@@ -116,13 +129,28 @@ private data class TimelinePhotoGallery(
             viewModel.focusCurrentLocation(recordPoint = backgroundRecording)
         } else viewModel.showError("需要定位权限才能跳转到当前位置")
     }
+    var manualCheckin by rememberSaveable { mutableStateOf(false) }
+    val manualPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants.values.any { it }) {
+            if (manualCheckin) trackId?.let(onCheckin)
+            else viewModel.focusCurrentLocation(recordPoint = true)
+        } else viewModel.showError("未获得定位权限，无法记录当前位置")
+    }
+    fun manualLocation(checkin: Boolean) {
+        if (permissionChecker.hasFineLocation()) {
+            if (checkin) trackId?.let(onCheckin) else viewModel.focusCurrentLocation(recordPoint = true)
+        } else {
+            manualCheckin = checkin
+            manualPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
     val backgroundLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissionRefresh++ }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissionRefresh++ }
     DisposableEffect(lifecycle, trackId) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 permissionRefresh++
-                recordingPaused = trackId?.let(isServicePaused) == true
+                recordingPaused = trackId?.let(isServicePaused) == true || !tokens.acceptedRecordingNotice("AUTO")
             }
         }
         lifecycle.addObserver(observer)
@@ -133,6 +161,9 @@ private data class TimelinePhotoGallery(
     var menu by remember { mutableStateOf(false) }; var rename by remember { mutableStateOf(false) }; var delete by remember { mutableStateOf(false) }
     var finishPrompt by remember { mutableStateOf(false) }
     var exitPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(automaticRecording, trackId) {
+        if (automaticRecording && !tokens.acceptedRecordingNotice("AUTO")) recordingPaused = true
+    }
     val requestBack = { if (backgroundRecording) exitPrompt = true else onBack() }
     BackHandler(enabled = backgroundRecording) { exitPrompt = true }
     LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
@@ -168,7 +199,7 @@ private data class TimelinePhotoGallery(
                     )
                 }
             } }, navigationIcon = { IconButton(onClick = requestBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
-                actions = { if (!readOnly) Box { IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "更多") }; DropdownMenu(menu, { menu = false }) {
+                actions = { if (readOnly && trackId != null) com.niutrip.app.ui.common.ContentSafetyMenu(container.api, trackId, onBack) else if (!readOnly) Box { IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "更多") }; DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
                         text = { Text("更换代表图") },
                         onClick = {
@@ -244,11 +275,18 @@ private data class TimelinePhotoGallery(
                         TrackStateMachine.canStart(track.track_status.asTrackStatus()) -> Row(
                             Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button({
-                                if (permissionChecker.status().canRecordInBackground || track.track_record_mode != "AUTO") {
-                                    viewModel.changeStatus("RECORDING") { onStartService(it.track_id, it.track_name, it.track_record_mode) }
-                                } else {
-                                    permissionRefresh++
-                                    showRecordingPermissions = true
+                                withNotice(track.track_record_mode) {
+                                    if (track.track_record_mode == "MANUAL") {
+                                        viewModel.changeStatus("RECORDING") { manualLocation(false) }
+                                    } else if (permissionChecker.status().canRecordInBackground) {
+                                        viewModel.changeStatus("RECORDING") {
+                                            onStartService(it.track_id, it.track_name, it.track_record_mode)
+                                            recordingPaused = false
+                                        }
+                                    } else {
+                                        permissionRefresh++
+                                        showRecordingPermissions = true
+                                    }
                                 }
                             }, Modifier.weight(1f)) { Text("开始记录") }
                             OutlinedButton({ onShare(track.track_id) }, Modifier.weight(1f)) { Text("分享") }
@@ -257,12 +295,14 @@ private data class TimelinePhotoGallery(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (recordingPaused) Button(
                                     onClick = {
-                                        if (permissionChecker.status().canRecordInBackground) {
-                                            onStartService(track.track_id, track.track_name, track.track_record_mode)
-                                            recordingPaused = false
-                                        } else {
-                                            permissionRefresh++
-                                            showRecordingPermissions = true
+                                        withNotice("AUTO") {
+                                            if (permissionChecker.status().canRecordInBackground) {
+                                                onStartService(track.track_id, track.track_name, track.track_record_mode)
+                                                recordingPaused = false
+                                            } else {
+                                                permissionRefresh++
+                                                showRecordingPermissions = true
+                                            }
                                         }
                                     },
                                     modifier = Modifier.weight(1f),
@@ -285,7 +325,7 @@ private data class TimelinePhotoGallery(
                             }
                             Spacer(Modifier.height(8.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton({ onCheckin(track.track_id) }, Modifier.weight(1f)) { Text("手动打卡") }
+                                OutlinedButton({ withNotice("MANUAL") { manualLocation(true) } }, Modifier.weight(1f)) { Text("手动打卡") }
                                 OutlinedButton({ onShare(track.track_id) }, Modifier.weight(1f)) { Text("分享") }
                             }
                         }
@@ -297,7 +337,7 @@ private data class TimelinePhotoGallery(
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Danger),
                             ) { Text("结束记录") }
                             if (TrackStateMachine.canCheckin(track.track_status.asTrackStatus())) {
-                                OutlinedButton({ onCheckin(track.track_id) }, Modifier.weight(1f)) { Text("手动打卡") }
+                                OutlinedButton({ withNotice("MANUAL") { manualLocation(true) } }, Modifier.weight(1f)) { Text("手动打卡") }
                             }
                             OutlinedButton({ onShare(track.track_id) }, Modifier.weight(1f)) { Text("分享") }
                         }
@@ -433,6 +473,7 @@ private data class TimelinePhotoGallery(
                 } else {
                     viewModel.changeStatus("RECORDING") {
                         onStartService(it.track_id, it.track_name, it.track_record_mode)
+                        recordingPaused = false
                     }
                 }
             } else permissionRefresh++

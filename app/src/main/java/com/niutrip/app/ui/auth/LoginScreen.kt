@@ -36,100 +36,108 @@ import com.niutrip.app.ui.theme.*
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     val busy = state.submit is AuthSubmitState.Loading || state.sendingCode
     LaunchedEffect(state.submit) { if (state.submit == AuthSubmitState.Success) onSuccess() }
-    Column(
-        Modifier.fillMaxSize().background(Background).imePadding().verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Column(Modifier.widthIn(max = 496.dp).fillMaxWidth().padding(horizontal = 28.dp).padding(top = 36.dp, bottom = 32.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Image(painterResource(R.mipmap.ic_launcher_square), null,
-                    Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("旅行牛牛", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Text("记录每一段旅程，分享每一处风景", color = Muted, fontSize = 12.sp)
-                }
-            }
-            Spacer(Modifier.height(32.dp))
-            Box {
-                HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = Line)
-                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(30.dp)) {
-                    AuthTab("登录", state.mode == AuthMode.LOGIN, !busy) { viewModel.setMode(AuthMode.LOGIN) }
-                    AuthTab("注册", state.mode == AuthMode.REGISTER, !busy) { viewModel.setMode(AuthMode.REGISTER) }
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                if (state.mode == AuthMode.LOGIN) {
-                    Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        LoginMethodChoice("密码登录", state.loginMethod == LoginMethod.PASSWORD, !busy) {
-                            viewModel.setLoginMethod(LoginMethod.PASSWORD)
-                        }
-                        VerticalDivider(Modifier.height(14.dp), color = Line)
-                        LoginMethodChoice("短信验证码登录", state.loginMethod == LoginMethod.SMS, !busy) {
-                            viewModel.setLoginMethod(LoginMethod.SMS)
-                        }
+    Scaffold(bottomBar = { com.niutrip.app.ui.common.LegalLinks() }) { padding ->
+        Column(
+            Modifier.fillMaxSize().background(Background).padding(padding).imePadding().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(Modifier.widthIn(max = 496.dp).fillMaxWidth().padding(horizontal = 28.dp).padding(top = 36.dp, bottom = 32.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Image(painterResource(R.mipmap.ic_launcher_square), null,
+                        Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("旅行牛牛", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Text("记录每一段旅程，分享每一处风景", color = Muted, fontSize = 12.sp)
                     }
                 }
-                if (state.mode == AuthMode.REGISTER) {
-                    AuthField(state.username, viewModel::setUsername, "用户名", Icons.Outlined.Person)
+                Spacer(Modifier.height(32.dp))
+                Box {
+                    HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = Line)
+                    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(30.dp)) {
+                        AuthTab("登录", state.mode == AuthMode.LOGIN, !busy) { viewModel.setMode(AuthMode.LOGIN) }
+                        AuthTab("注册", state.mode == AuthMode.REGISTER, !busy) { viewModel.setMode(AuthMode.REGISTER) }
+                    }
                 }
-                val identifierHint = if (state.needsCode && state.identifier.isNotBlank()) {
-                    if (state.smsLogin && '@' in state.identifier) "请输入正确的手机号（11 位，1 开头）"
-                    else AuthValidation.identifierError(state.identifier)
-                } else null
-                AuthField(state.identifier, viewModel::setIdentifier,
-                    if (state.smsLogin) "手机号" else "手机号 / 邮箱",
-                    if (state.emailRegistration) Icons.Outlined.Email else Icons.Outlined.PhoneAndroid,
-                    keyboardType = if (state.smsLogin) KeyboardType.Phone else KeyboardType.Email,
-                    error = identifierHint)
-                if (state.needsCode) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AuthField(if (state.emailRegistration) state.emailCode else state.smsCode,
-                            { if (state.emailRegistration) viewModel.setEmailCode(it) else viewModel.setSmsCode(it) },
-                            if (state.emailRegistration) "邮箱验证码" else "短信验证码",
-                            if (state.emailRegistration) Icons.Outlined.Email else Icons.Outlined.Sms,
-                            keyboardType = KeyboardType.Number,
-                            trailing = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    VerticalDivider(Modifier.height(20.dp), color = Line)
-                                    TextButton(viewModel::sendCode,
-                                        modifier = Modifier.width(106.dp).height(48.dp),
-                                        contentPadding = PaddingValues(horizontal = 4.dp),
-                                        enabled = state.identifier.isNotBlank() && !busy && state.resendSeconds == 0 && identifierHint == null,
-                                        colors = ButtonDefaults.textButtonColors(contentColor = Green700, disabledContentColor = Muted)) {
-                                        Text(if (state.sendingCode) "发送中" else if (state.resendSeconds > 0) "${state.resendSeconds} 秒后重发" else "获取验证码",
-                                            fontSize = 12.sp, maxLines = 1)
+                Spacer(Modifier.height(24.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    if (state.mode == AuthMode.LOGIN) {
+                        Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            LoginMethodChoice("密码登录", state.loginMethod == LoginMethod.PASSWORD, !busy) {
+                                viewModel.setLoginMethod(LoginMethod.PASSWORD)
+                            }
+                            VerticalDivider(Modifier.height(14.dp), color = Line)
+                            LoginMethodChoice("短信验证码登录", state.loginMethod == LoginMethod.SMS, !busy) {
+                                viewModel.setLoginMethod(LoginMethod.SMS)
+                            }
+                        }
+                    }
+                    if (state.mode == AuthMode.REGISTER) {
+                        AuthField(state.username, viewModel::setUsername, "用户名", Icons.Outlined.Person)
+                    }
+                    val identifierHint = if (state.needsCode && state.identifier.isNotBlank()) {
+                        if (state.smsLogin && '@' in state.identifier) "请输入正确的手机号（11 位，1 开头）"
+                        else AuthValidation.identifierError(state.identifier)
+                    } else null
+                    AuthField(state.identifier, viewModel::setIdentifier,
+                        if (state.smsLogin) "手机号" else "手机号 / 邮箱",
+                        if (state.emailRegistration) Icons.Outlined.Email else Icons.Outlined.PhoneAndroid,
+                        keyboardType = if (state.smsLogin) KeyboardType.Phone else KeyboardType.Email,
+                        error = identifierHint)
+                    if (state.needsCode) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AuthField(if (state.emailRegistration) state.emailCode else state.smsCode,
+                                { if (state.emailRegistration) viewModel.setEmailCode(it) else viewModel.setSmsCode(it) },
+                                if (state.emailRegistration) "邮箱验证码" else "短信验证码",
+                                if (state.emailRegistration) Icons.Outlined.Email else Icons.Outlined.Sms,
+                                keyboardType = KeyboardType.Number,
+                                trailing = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        VerticalDivider(Modifier.height(20.dp), color = Line)
+                                        TextButton(viewModel::sendCode,
+                                            modifier = Modifier.width(106.dp).height(48.dp),
+                                            contentPadding = PaddingValues(horizontal = 4.dp),
+                                            enabled = (state.mode == AuthMode.LOGIN || state.acceptedPolicies) && state.identifier.isNotBlank() && !busy && state.resendSeconds == 0 && identifierHint == null,
+                                            colors = ButtonDefaults.textButtonColors(contentColor = Green700, disabledContentColor = Muted)) {
+                                            Text(if (state.sendingCode) "发送中" else if (state.resendSeconds > 0) "${state.resendSeconds} 秒后重发" else "获取验证码",
+                                                fontSize = 12.sp, maxLines = 1)
+                                        }
                                     }
-                                }
-                            })
-                        state.codeMessage?.let { Text(it, color = Green700, fontSize = 12.sp) }
-                        state.codeError?.let { Text(it, color = Danger, fontSize = 12.sp) }
+                                })
+                            state.codeMessage?.let { Text(it, color = Green700, fontSize = 12.sp) }
+                            state.codeError?.let { Text(it, color = Danger, fontSize = 12.sp) }
+                        }
                     }
-                }
-                val visibilityToggle: @Composable () -> Unit = {
-                    IconButton({ passwordVisible = !passwordVisible }) {
-                        Icon(if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            if (passwordVisible) "隐藏密码" else "显示密码", Modifier.size(20.dp), tint = Muted)
+                    val visibilityToggle: @Composable () -> Unit = {
+                        IconButton({ passwordVisible = !passwordVisible }) {
+                            Icon(if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                if (passwordVisible) "隐藏密码" else "显示密码", Modifier.size(20.dp), tint = Muted)
+                        }
                     }
-                }
-                if (!state.smsLogin) {
-                    AuthField(state.password, viewModel::setPassword, "密码", Icons.Outlined.Lock,
-                        secure = true, visible = passwordVisible, trailing = visibilityToggle)
-                }
-                if (state.mode == AuthMode.REGISTER) {
-                    val mismatch = state.confirmPassword.isNotEmpty() && state.confirmPassword != state.password
-                    AuthField(state.confirmPassword, viewModel::setConfirmPassword, "确认密码", Icons.Outlined.Lock,
-                        secure = true, visible = passwordVisible, trailing = visibilityToggle,
-                        error = if (mismatch) "两次输入的密码不一致" else null)
-                }
-                (state.submit as? AuthSubmitState.Error)?.message?.let { Text(it, color = Danger, fontSize = 12.sp) }
-                Button(viewModel::submit, Modifier.padding(top = 8.dp).fillMaxWidth().height(52.dp), enabled = !busy,
-                    shape = RoundedCornerShape(26.dp), colors = ButtonDefaults.buttonColors(containerColor = Green500)) {
-                    if (state.submit is AuthSubmitState.Loading) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                    } else {
-                        Text(if (state.mode == AuthMode.LOGIN) "登录" else "创建账号", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    if (!state.smsLogin) {
+                        AuthField(state.password, viewModel::setPassword, "密码", Icons.Outlined.Lock,
+                            secure = true, visible = passwordVisible, trailing = visibilityToggle)
+                    }
+                    if (state.mode == AuthMode.REGISTER) {
+                        val mismatch = state.confirmPassword.isNotEmpty() && state.confirmPassword != state.password
+                        AuthField(state.confirmPassword, viewModel::setConfirmPassword, "确认密码", Icons.Outlined.Lock,
+                            secure = true, visible = passwordVisible, trailing = visibilityToggle,
+                            error = if (mismatch) "两次输入的密码不一致" else null)
+                    }
+                    if (state.mode == AuthMode.REGISTER) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("我已阅读并同意用户协议和隐私政策", Modifier.weight(1f), fontSize = 13.sp)
+                            Switch(state.acceptedPolicies, viewModel::acceptPolicies, enabled = !busy)
+                        }
+                    }
+                    (state.submit as? AuthSubmitState.Error)?.message?.let { Text(it, color = Danger, fontSize = 12.sp) }
+                    Button(viewModel::submit, Modifier.padding(top = 8.dp).fillMaxWidth().height(52.dp), enabled = !busy && (state.mode == AuthMode.LOGIN || state.acceptedPolicies),
+                        shape = RoundedCornerShape(26.dp), colors = ButtonDefaults.buttonColors(containerColor = Green500)) {
+                        if (state.submit is AuthSubmitState.Loading) {
+                            CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Text(if (state.mode == AuthMode.LOGIN) "登录" else "创建账号", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

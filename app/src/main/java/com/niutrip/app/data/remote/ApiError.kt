@@ -8,7 +8,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import retrofit2.HttpException
 
-class ApiException(val code: Int, message: String, val retryAfter: Int? = null) : Exception(message)
+class ApiException(val code: Int, message: String, val retryAfter: Int? = null, val shareRejected: Boolean = false) : Exception(message)
 
 suspend fun <T> apiCall(block: suspend () -> T): T = try {
     block()
@@ -20,5 +20,6 @@ suspend fun <T> apiCall(block: suspend () -> T): T = try {
             runCatching { it.jsonPrimitive.contentOrNull }.getOrNull()
         }?.joinToString("；")?.takeIf { it.isNotEmpty() }
     val retryAfter = runCatching { obj?.get("retry_after")?.jsonPrimitive?.intOrNull }.getOrNull()
-    throw ApiException(error.code(), detail ?: "请求失败（${error.code()}）", retryAfter)
+    val rejected = runCatching { obj?.get("code")?.jsonPrimitive?.contentOrNull }.getOrNull() == "SHARE_REJECTED"
+    throw ApiException(error.code(), detail ?: "请求失败（${error.code()}）", retryAfter, rejected)
 }

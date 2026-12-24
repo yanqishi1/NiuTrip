@@ -35,6 +35,7 @@ data class ShareViewState(
     val focusedCheckin: PointLite? = null,
     val checkinFocusRequest: Int = 0,
     val gone: Boolean = false,
+    val goneMessage: String = "链接已失效",
     val error: String? = null,
     val current: PointLite? = null,
     val locatingCurrent: Boolean = false,
@@ -48,7 +49,7 @@ class ShareViewViewModel(
     private val locationSource: LocationSource,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ShareViewState()); val state = _state.asStateFlow()
-    private val detailCache = DetailSegmentCache()
+    private var detailCache = DetailSegmentCache()
     private var detailJob: Job? = null
     // ONCE 分享首开已消费 / 链接吊销后 points 接口 404：停止重试，静默用粗线
     private var detailGone = false
@@ -56,20 +57,25 @@ class ShareViewViewModel(
     init { saveAndLoad() }
     fun saveAndLoad() = viewModelScope.launch {
         detailJob?.cancel()
+        detailCache = DetailSegmentCache()
+        detailGone = false
         _state.update { it.copy(loading = true, error = null) }
         try {
             val data = apiCall { api.shareSave(token) }
             val points = data.days.flatMap { it.points }.mapNotNull { it.toLite() }
             _state.value = ShareViewState(false, data, DayGrouper.group(points))
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Throwable) {
-            if ((error as? ApiException)?.code == 404) _state.value = ShareViewState(loading = false, gone = true)
+            if (error is ApiException && error.code == 404) _state.value = ShareViewState(loading = false, gone = true,
+                goneMessage = if (error.shareRejected) error.message.orEmpty() else "链接已失效")
             else _state.update { it.copy(loading = false, error = error.message ?: "加载失败") }
         }
     }
 
     /** 视口 LOD（地图相机静止时回调）：拉当前可视区域的细点，与详情页同思路。 */
     fun onCameraIdle(bbox: GeoBbox, zoom: Float) {
-        if (zoom < DETAIL_ZOOM || detailGone) return
+        if (zoom < DETAIL_ZOOM || detailGone || _state.value.data == null) return
         val want = bbox.padded(DETAIL_BBOX_PADDING)
         if (detailCache.covers(want)) return
         detailJob?.cancel()
@@ -81,7 +87,14 @@ class ShareViewViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                if ((error as? ApiException)?.code == 404) detailGone = true
+                if (error is ApiException && error.code == 404) {
+                    detailGone = true
+                    if (error.shareRejected) {
+                        detailCache = DetailSegmentCache()
+                        _state.value = ShareViewState(loading = false, gone = true,
+                            goneMessage = error.message.orEmpty())
+                    }
+                }
                 // 其余失败静默：保留粗线，下次相机静止重试
             }
         }

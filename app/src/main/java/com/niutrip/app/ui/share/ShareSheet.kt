@@ -47,7 +47,11 @@ private data class ShareModeOption(val id: String, val title: String, val detail
     val state by viewModel.state.collectAsState()
     LaunchedEffect(viewModel) { viewModel.load() }
     DisposableEffect(viewModel) { onDispose { viewModel.cancelImage() } }
-    ModalBottomSheet(onDismissRequest = { viewModel.cancelImage(); onDismiss() }, dragHandle = { BottomSheetDefaults.DragHandle() }) {
+    ModalBottomSheet(
+        onDismissRequest = { viewModel.cancelImage(); onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("分享轨迹", style = MaterialTheme.typography.titleLarge)
             when {
@@ -80,14 +84,14 @@ private data class ShareModeOption(val id: String, val title: String, val detail
                             ImageResult.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                             else -> Unit
                         }
-                    } else LinkShareControls(state, viewModel)
+                    } else LinkShareControls(state, viewModel, onDismiss)
                 }
             }
         }
     }
 }
 
-@Composable private fun LinkShareControls(state: ShareState, viewModel: ShareViewModel) {
+@Composable private fun LinkShareControls(state: ShareState, viewModel: ShareViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val options = listOf(ShareModeOption("PRIVATE", "私密", "仅自己可见，不生成链接"), ShareModeOption("ONCE", "一次性分享", "打开一次后链接立即失效"), ShareModeOption("PUBLIC", "公开", "知道链接的人可重复查看"))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -100,6 +104,7 @@ private data class ShareModeOption(val id: String, val title: String, val detail
             }
         }
         if (state.selectedMode == "ONCE") Text("链接一经打开即失效，请确认接收者能够立即查看。", color = Warning, style = MaterialTheme.typography.bodySmall)
+        if (state.selectedMode != "PRIVATE") Text("生成链接前会审核打卡点名称和备注。", color = Muted, style = MaterialTheme.typography.bodySmall)
         state.warning?.let { Text(it, color = Warning, style = MaterialTheme.typography.bodySmall) }
         val done = state.result as? ShareResult.Done
         val doneUrl = done?.url
@@ -115,10 +120,47 @@ private data class ShareModeOption(val id: String, val title: String, val detail
                 OutlinedButton({ context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, buildShareText(doneUrl)) }, "分享轨迹")) }, Modifier.weight(1f)) { Icon(Icons.Default.IosShare, null); Spacer(Modifier.width(6.dp)); Text("更多") }
             }
         }
-        (state.result as? ShareResult.Error)?.let { Text(it.message, color = Danger) }
+        (state.result as? ShareResult.Error)?.let {
+            Text(it.message, color = Danger)
+            if (it.rejected) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = onDismiss) { Text("返回轨迹详情") }
+                    if (!state.appealSent) AppealButton(state, viewModel)
+                }
+                if (state.appealSent) Text("申诉已提交，请等待管理员处理。", color = Green700)
+            }
+        }
         if (done?.mode == "PRIVATE") Text("已设为私密", color = Green700)
         Button({ viewModel.generate() }, Modifier.fillMaxWidth().height(48.dp), enabled = state.result !is ShareResult.Loading) {
             Text(if (state.result is ShareResult.Loading) "处理中" else if (state.selectedMode == "PRIVATE") "设为私密" else "生成 / 复用链接")
         }
     }
+}
+
+@Composable private fun AppealButton(state: ShareState, viewModel: ShareViewModel) {
+    var open by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    OutlinedButton(onClick = { open = true }) { Text("申诉") }
+    if (!open) return
+    val count = message.codePointCount(0, message.length)
+    AlertDialog(
+        onDismissRequest = { if (!state.appealing) open = false },
+        title = { Text("轨迹审核申诉") },
+        text = {
+            Column {
+                OutlinedTextField(value = message, onValueChange = { message = it },
+                    label = { Text("请说明需要复核的原因") }, enabled = !state.appealing,
+                    minLines = 3, maxLines = 6, isError = count > 1000,
+                    supportingText = { Text("$count / 1000") })
+                state.appealError?.let { Text(it, color = Danger) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { viewModel.submitAppeal(message) },
+                enabled = !state.appealing && message.isNotBlank() && count <= 1000) {
+                Text(if (state.appealing) "正在提交…" else "提交申诉")
+            }
+        },
+        dismissButton = { TextButton(onClick = { open = false }, enabled = !state.appealing) { Text("取消") } },
+    )
 }

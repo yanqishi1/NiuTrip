@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.sp
 private val colors = lightColorScheme(
     primary = Green500, onPrimary = Color.White, primaryContainer = Green50,
     onPrimaryContainer = Green700, background = Background, onBackground = Ink,
-    surface = Color.White, onSurface = Ink, outline = Line, error = Danger,
+    surface = Color.White, surfaceTint = Color.White, onSurface = Ink, outline = Line, error = Danger,
 )
 
 @Composable fun NiuTripTheme(content: @Composable () -> Unit) {

@@ -46,6 +46,7 @@ private data class ShareGallery(val images: List<String>, val index: Int)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun ShareViewScreen(
     viewModel: ShareViewViewModel,
+    api: com.niutrip.app.data.remote.ApiService,
     currentUserAvatarUrl: String?,
     onBack: () -> Unit,
 ) {
@@ -57,15 +58,15 @@ private data class ShareGallery(val images: List<String>, val index: Int)
     val timeline = remember(state.days) { checkinTimeline(state.days) }
     val context = LocalContext.current
     val permissionChecker = remember(context) { AndroidPermissionChecker(context) }
-    var selectedPointId by remember { mutableStateOf<String?>(null) }
-    var gallery by remember { mutableStateOf<ShareGallery?>(null) }
+    var selectedPointId by remember(state.gone) { mutableStateOf<String?>(null) }
+    var gallery by remember(state.gone) { mutableStateOf<ShareGallery?>(null) }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
             viewModel.focusCurrentLocation()
         } else viewModel.showLocationError("需要定位权限才能跳转到当前位置")
     }
     when {
-        state.gone -> GonePage(onBack = onBack)
+        state.gone -> GonePage(message = state.goneMessage, onBack = onBack)
         state.loading || state.error != null -> LoadingOrError(state.loading, state.error, viewModel::saveAndLoad)
         data != null -> BoxWithConstraints(Modifier.fillMaxSize()) {
             val panelMaxHeight = maxHeight * .46f
@@ -111,6 +112,7 @@ private data class ShareGallery(val images: List<String>, val index: Int)
                                     }, Color(0xFFEDF3FF), Info)
                                 }
                             }
+                            com.niutrip.app.ui.common.ContentSafetyMenu(api, data.track.track_id, onBack)
                         }
                         if (data.track.share_mode == "ONCE") Text("⚠️ 这是一次性分享，内容已保存到你的列表",
                             modifier = Modifier.fillMaxWidth().background(Color(0xFFFFFDF5), RoundedCornerShape(11.dp)).padding(8.dp),

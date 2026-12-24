@@ -30,6 +30,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import com.niutrip.app.BuildConfig
+import com.niutrip.app.ui.common.BlockedUsersDialog
+import com.niutrip.app.ui.common.DeleteAccountDialog
+import com.niutrip.app.ui.common.LegalLinks
 import com.niutrip.app.R
 import com.niutrip.app.ui.common.CameraImage
 import com.niutrip.app.ui.common.ImageSourceSheet
@@ -40,10 +43,10 @@ import com.niutrip.app.ui.create.AndroidPermissionChecker
 import com.niutrip.app.ui.create.requestBatteryWhitelist
 import com.niutrip.app.ui.theme.*
 
-private enum class ProfileDialog { RENAME, PASSWORD, BINDING, LOGOUT }
+private enum class ProfileDialog { RENAME, PASSWORD, BINDING, LOGOUT, BLOCKS, DELETE }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun ProfileScreen(viewModel: ProfileViewModel, onLogout: () -> Unit) {
+@Composable fun ProfileScreen(viewModel: ProfileViewModel, api: com.niutrip.app.data.remote.ApiService, onLogout: () -> Unit) {
     val state by viewModel.state.collectAsState(); val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val permissionChecker = remember(context) { AndroidPermissionChecker(context) }
@@ -64,7 +67,7 @@ private enum class ProfileDialog { RENAME, PASSWORD, BINDING, LOGOUT }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    Scaffold(topBar = { TopAppBar(title = { Text("我的", fontWeight = FontWeight.Bold) }) }) { padding ->
+    Scaffold(topBar = { CenterAlignedTopAppBar(title = { Text("我的", fontWeight = FontWeight.Bold) }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(8.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(64.dp).clip(CircleShape).background(Green50).clickable { showAvatarSource = true }, contentAlignment = Alignment.Center) {
@@ -98,7 +101,12 @@ private enum class ProfileDialog { RENAME, PASSWORD, BINDING, LOGOUT }
                 ActionRow("手机号 / 邮箱", state.user?.phone ?: state.user?.email ?: "未绑定", Icons.Outlined.AlternateEmail) { dialog = ProfileDialog.BINDING }
                 ActionRow("修改密码", "", Icons.Outlined.Lock) { dialog = ProfileDialog.PASSWORD }
             }
+            ActionRow("已屏蔽的用户", "", Icons.Outlined.Block) { dialog = ProfileDialog.BLOCKS }
+            LegalLinks()
             OutlinedButton({ dialog = ProfileDialog.LOGOUT }, Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = Danger)) { Icon(Icons.AutoMirrored.Filled.Logout, null); Spacer(Modifier.width(8.dp)); Text("退出登录") }
+            TextButton({ viewModel.resetDeletionError(); dialog = ProfileDialog.DELETE }, Modifier.fillMaxWidth()) {
+                Text("删除账号", color = Danger)
+            }
             Text("旅行牛牛 ${BuildConfig.VERSION_NAME}", Modifier.fillMaxWidth(), color = Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -115,7 +123,11 @@ private enum class ProfileDialog { RENAME, PASSWORD, BINDING, LOGOUT }
             avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         },
     )
+    androidx.activity.compose.BackHandler(state.deleting) {}
+    LaunchedEffect(state.deleted) { if (state.deleted) onLogout() }
     when (dialog) {
+        ProfileDialog.BLOCKS -> BlockedUsersDialog(api) { dialog = null }
+        ProfileDialog.DELETE -> DeleteAccountDialog(state.deleting, state.deletionError, { dialog = null }, viewModel::deleteAccount)
         ProfileDialog.RENAME -> TextInputDialog("修改用户名", state.user?.username.orEmpty(), { dialog = null }) { viewModel.rename(it); dialog = null }
         ProfileDialog.PASSWORD -> PasswordDialog({ dialog = null }) { old, new -> viewModel.changePassword(old, new); dialog = null }
         ProfileDialog.BINDING -> BindingDialog({ dialog = null }) { password, phone, email -> viewModel.updateBinding(password, phone, email); dialog = null }
@@ -132,8 +144,22 @@ private enum class ProfileDialog { RENAME, PASSWORD, BINDING, LOGOUT }
         Icon(icon, null, tint = if (ok) Green700 else Warning); Spacer(Modifier.width(12.dp)); Text(label, Modifier.weight(1f)); Text(if (ok) "已允许" else "去设置", color = if (ok) Green700 else Warning, style = MaterialTheme.typography.bodySmall)
     }
 }
-@Composable private fun ActionRow(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) { Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(icon, null, tint = Green700); Spacer(Modifier.width(12.dp)); Text(label, Modifier.weight(1f)); Text(value, color = Muted, style = MaterialTheme.typography.bodySmall); Icon(Icons.Default.ChevronRight, null, tint = Muted) } }
+@Composable private fun ActionRow(
+    label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Green700)
+        Spacer(Modifier.width(12.dp))
+        Text(label, color = Ink)
+        Text(value, Modifier.weight(1f).padding(horizontal = 8.dp), color = Muted,
+            style = MaterialTheme.typography.bodySmall, maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Icon(Icons.Default.ChevronRight, null, tint = Muted)
+    }
+}
 
 @Composable private fun TextInputDialog(title: String, initial: String, dismiss: () -> Unit, confirm: (String) -> Unit) { var value by remember { mutableStateOf(initial) }; AlertDialog(dismiss, title = { Text(title) }, text = { OutlinedTextField(value, { value = it }, singleLine = true) }, confirmButton = { TextButton({ confirm(value) }, enabled = value.isNotBlank()) { Text("保存") } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
-@Composable private fun PasswordDialog(dismiss: () -> Unit, confirm: (String, String) -> Unit) { var old by remember { mutableStateOf("") }; var new by remember { mutableStateOf("") }; AlertDialog(dismiss, title = { Text("修改密码") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(old, { old = it }, label = { Text("当前密码") }); OutlinedTextField(new, { new = it }, label = { Text("新密码（至少 8 位）") }) } }, confirmButton = { TextButton({ confirm(old, new) }, enabled = old.isNotBlank() && new.length >= 8) { Text("保存") } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
-@Composable private fun BindingDialog(dismiss: () -> Unit, confirm: (String, String?, String?) -> Unit) { var password by remember { mutableStateOf("") }; var phone by remember { mutableStateOf("") }; var email by remember { mutableStateOf("") }; AlertDialog(dismiss, title = { Text("更新绑定") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(phone, { phone = it }, label = { Text("手机号") }); OutlinedTextField(email, { email = it }, label = { Text("邮箱") }); OutlinedTextField(password, { password = it }, label = { Text("当前密码") }) } }, confirmButton = { TextButton({ confirm(password, phone, email) }, enabled = password.isNotBlank() && (phone.isNotBlank() || email.isNotBlank())) { Text("保存") } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
+@Composable private fun PasswordDialog(dismiss: () -> Unit, confirm: (String, String) -> Unit) { var old by remember { mutableStateOf("") }; var new by remember { mutableStateOf("") }; AlertDialog(dismiss, title = { Text("修改密码") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(old, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), onValueChange = { old = it }, label = { Text("当前密码") }); OutlinedTextField(new, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), onValueChange = { new = it }, label = { Text("新密码（至少 8 位）") }) } }, confirmButton = { TextButton({ confirm(old, new) }, enabled = old.isNotBlank() && new.length >= 8) { Text("保存") } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
+@Composable private fun BindingDialog(dismiss: () -> Unit, confirm: (String, String?, String?) -> Unit) { var password by remember { mutableStateOf("") }; var phone by remember { mutableStateOf("") }; var email by remember { mutableStateOf("") }; AlertDialog(dismiss, title = { Text("更新绑定") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(phone, { phone = it }, label = { Text("手机号") }); OutlinedTextField(email, { email = it }, label = { Text("邮箱") }); OutlinedTextField(password, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), onValueChange = { password = it }, label = { Text("当前密码") }) } }, confirmButton = { TextButton({ confirm(password, phone, email) }, enabled = password.isNotBlank() && (phone.isNotBlank() || email.isNotBlank())) { Text("保存") } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }

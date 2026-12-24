@@ -55,11 +55,26 @@ class LoginViewModelTest {
         val tokens = TokenStore(ApplicationProvider.getApplicationContext<Application>())
         return LoginViewModel(AuthRepository(api, tokens)).apply {
             setMode(AuthMode.REGISTER)
+            acceptPolicies(true)
             setUsername("牛牛")
             setIdentifier("new@example.com")
             setPassword("12345678")
             setConfirmPassword("12345678")
         }
+    }
+
+    @Test fun registrationRequiresAgreement() {
+        val api = AuthApi()
+        val vm = makeVm(api)
+        vm.setEmailCode("123456")
+        vm.acceptPolicies(false)
+        vm.sendCode()
+        assertTrue(api.sentEmails.isEmpty())
+        vm.submit()
+        assertNull(api.registered)
+        vm.acceptPolicies(true)
+        vm.submit()
+        assertEquals("2026-12-03", api.registered?.policy_version)
     }
 
     @Test fun `email registration requires code and sends password confirmation`() {

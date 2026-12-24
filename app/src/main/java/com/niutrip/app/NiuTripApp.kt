@@ -3,6 +3,9 @@ package com.niutrip.app
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.room.Room
 import com.amap.api.location.AMapLocationClient
 import com.niutrip.app.data.TokenStore
@@ -42,6 +45,24 @@ class NiuTripApp : Application(), ImageLoaderFactory {
         AMapLocationClient.updatePrivacyShow(this, true, true)
         AMapLocationClient.updatePrivacyAgree(this, true)
         container = AppContainer(this)
+        if (container.accountDeletion.pendingCleanup) {
+            // Never resume recording or upload old data while cleanup is pending.
+            container.retryCleanup()
+            return
+        }
+        startServices()
+    }
+
+    fun startServices() {
+        // The recording service may start a process without the user opening the app.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                if (container.tokenStore.token.isNullOrBlank()) return
+                container.applicationScope.launch {
+                    runCatching { container.api.reportActivity() }
+                }
+            }
+        })
         if (container.tokenStore.token != null &&
             (!container.tokenStore.hasAvatarSnapshot || container.tokenStore.userId == null)) {
             container.applicationScope.launch {
@@ -102,9 +123,10 @@ internal fun Response.withOneDayImageCache(): Response {
 }
 
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-class AppContainer(app: Application) {
+class AppContainer(private val app: Application) {
     // 随进程存活的 scope：网络回调/service 销毁时的收尾补传挂在这里（不随组件生命周期取消）
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    var launchFinished = false
     val tokenStore = TokenStore(app)
     val db: AppDatabase = Room.databaseBuilder(app, AppDatabase::class.java, "niutrip.db")
         .addMigrations(MIGRATION_2_3, MIGRATION_3_4, com.niutrip.app.data.local.MIGRATION_4_5)
@@ -119,6 +141,26 @@ class AppContainer(app: Application) {
         .build()
     val api: ApiService = Retrofit.Builder().baseUrl(BuildConfig.API_BASE_URL).client(client)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType())).build().create(ApiService::class.java)
+    val accountDeletion = com.niutrip.app.data.AccountDeletion(app, api, tokenStore, db)
+    val cleanup = kotlinx.coroutines.flow.MutableStateFlow(if (accountDeletion.pendingCleanup) Cleanup.BUSY else Cleanup.READY)
+    enum class Cleanup { BUSY, RETRY, READY }
+
+    fun retryCleanup() {
+        cleanup.value = Cleanup.BUSY
+        applicationScope.launch {
+            try {
+                accountDeletion.finishCleanup()
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    (app as NiuTripApp).startServices()
+                    cleanup.value = Cleanup.READY
+                }
+            } catch (_: Exception) {
+                cleanup.value = Cleanup.RETRY
+            }
+        }
+    }
+
+    suspend fun deleteAccount(password: String) = accountDeletion.delete(password)
     val authRepository = AuthRepository(api, tokenStore)
     val trackRepository = TrackRepository(
         api, db.trackDao(), db.cloudPointDao(), db.pendingPointDao(), db.routeLodCacheDao(),

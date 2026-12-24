@@ -30,7 +30,7 @@ class AuthRepository(private val api: ApiService, private val tokens: TokenStore
         val value = identifier.trim()
         val input = if ('@' in value) RegisterIn(username.trim(), password, confirmPassword, email = value.lowercase(), email_code = emailCode.trim())
             else RegisterIn(username.trim(), password, confirmPassword, phone = value, sms_code = smsCode.trim())
-        apiCall { api.register(input) }.also {
+        apiCall { api.register(input.copy(policy_version = "2026-12-03")) }.also {
             tokens.save(it.token, it.user.user_id)
             tokens.saveAvatarUrl(it.user.avata_url)
         }

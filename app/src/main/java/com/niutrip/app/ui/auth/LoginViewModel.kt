@@ -18,6 +18,7 @@ sealed interface AuthSubmitState { data object Idle : AuthSubmitState; data obje
 data class LoginState(
     val mode: AuthMode = AuthMode.LOGIN, val identifier: String = "", val username: String = "",
     val password: String = "", val confirmPassword: String = "", val emailCode: String = "", val smsCode: String = "",
+    val acceptedPolicies: Boolean = false,
     val loginMethod: LoginMethod = LoginMethod.PASSWORD,
     val sendingCode: Boolean = false, val codeMessage: String? = null, val codeError: String? = null,
     val retryAt: Map<String, Long> = emptyMap(), val clock: Long = 0,
@@ -48,6 +49,7 @@ class LoginViewModel(private val repository: AuthRepository) : ViewModel() {
         it.copy(identifier = value, emailCode = if (changed) "" else it.emailCode,
             smsCode = if (changed) "" else it.smsCode, codeMessage = null, codeError = null)
     }
+    fun acceptPolicies(accepted: Boolean) = _state.update { it.copy(acceptedPolicies = accepted) }
     fun setUsername(value: String) = _state.update { it.copy(username = value) }
     fun setPassword(value: String) = _state.update { it.copy(password = value) }
     fun setConfirmPassword(value: String) = _state.update { it.copy(confirmPassword = value) }
@@ -56,6 +58,7 @@ class LoginViewModel(private val repository: AuthRepository) : ViewModel() {
 
     fun sendCode() {
         val current = _state.value
+        if (current.mode == AuthMode.REGISTER && !current.acceptedPolicies) return
         if (!current.needsCode || current.sendingCode || current.submit is AuthSubmitState.Loading) return
         val identifier = current.identifier.trim().lowercase()
         val hint = if (current.smsLogin && '@' in identifier) "请输入正确的手机号（11 位，1 开头）"
@@ -107,6 +110,10 @@ class LoginViewModel(private val repository: AuthRepository) : ViewModel() {
         }
         // 注册时校验手机号/邮箱格式：不合法直接拦下，不发请求
         if (current.mode == AuthMode.REGISTER) {
+            if (!current.acceptedPolicies) {
+                _state.update { it.copy(submit = AuthSubmitState.Error("请阅读并同意用户协议和隐私政策")) }
+                return
+            }
             AuthValidation.identifierError(current.identifier)?.let { hint ->
                 _state.update { it.copy(submit = AuthSubmitState.Error(hint)) }; return
             }

@@ -28,13 +28,16 @@ import com.niutrip.app.ui.theme.*
     val background = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.permissionsChanged() }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.permissionsChanged() }
     LaunchedEffect(state.result) { (state.result as? CreateResult.Done)?.let { onDone(it.track.track_id) } }
-    Scaffold(topBar = { TopAppBar(title = { Text("创建轨迹") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }) }) { padding ->
+    Scaffold(topBar = { CenterAlignedTopAppBar(title = { Text("创建轨迹") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }) }) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("轨迹名称", fontWeight = FontWeight.Bold)
             OutlinedTextField(state.name, viewModel::setName, Modifier.fillMaxWidth(), placeholder = { Text("例如：川西环线之旅") }, singleLine = true, shape = RoundedCornerShape(12.dp))
             Text("记录方式", fontWeight = FontWeight.Bold)
             ModeCard("AUTO", "自动记录", "行程中自动记录位置", Icons.Outlined.LocationOn, state.mode == "AUTO", viewModel::setMode)
-            ModeCard("MANUAL", "仅手动", "只在打卡时记录位置", Icons.Outlined.PanTool, state.mode == "MANUAL", viewModel::setMode)
+            ModeCard("MANUAL", "仅手动", "仅记录起点和手动打卡位置", Icons.Outlined.PanTool, state.mode == "MANUAL", viewModel::setMode)
+            Text(if (state.mode == "AUTO") "开始后会持续记录位置，锁屏或切换应用时也会继续。轨迹将同步到你的账号，可随时暂停或结束。"
+                else "起点和打卡位置将同步到你的账号，不会在后台持续定位。", color = Muted, style = MaterialTheme.typography.bodySmall)
+            com.niutrip.app.ui.common.LegalLink("查看隐私政策", "privacy")
             if (state.result == CreateResult.NeedPermission) {
                 Column(Modifier.fillMaxWidth().background(Color(0xFFFFFAF0), RoundedCornerShape(8.dp)).border(1.dp, Color(0xFFFFE6BD), RoundedCornerShape(8.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("自动记录需要定位与后台运行权限", fontWeight = FontWeight.SemiBold)

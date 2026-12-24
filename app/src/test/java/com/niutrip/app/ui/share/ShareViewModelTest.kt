@@ -1,6 +1,8 @@
 package com.niutrip.app.ui.share
 
 import com.niutrip.app.BuildConfig
+import com.niutrip.app.data.remote.ApiException
+import com.niutrip.app.data.remote.AppealIn
 import com.niutrip.app.data.remote.ShareIn
 import com.niutrip.app.data.remote.ShareOut
 import com.niutrip.app.data.remote.StubApi
@@ -33,6 +35,47 @@ class ShareViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun appealValidatesUnicodeLengthAndRetriesAfterFailure() = runTest {
+        var calls = 0
+        val vm = imageVm(object : StubApi() {
+            override suspend fun share(id: String, body: ShareIn): ShareOut =
+                throw ApiException(400, "请修改备注", shareRejected = true)
+            override suspend fun appealShare(id: String, body: AppealIn) {
+                if (++calls == 1) throw ApiException(503, "稍后重试")
+            }
+        })
+        vm.pick("ONCE")
+        vm.generate()
+        val message = "🌄".repeat(1000)
+        vm.submitAppeal(message + "山")
+        assertEquals(0, calls)
+        vm.submitAppeal(message)
+        assertEquals("稍后重试", vm.state.value.appealError)
+        vm.submitAppeal(message)
+        assertEquals(2, calls)
+        assertTrue(vm.state.value.appealSent)
+        assertNull(vm.state.value.appealError)
+    }
+
+    @Test fun rejectedLinkCanBeAppealedOnce() = runTest {
+        val messages = mutableListOf<String>()
+        val vm = imageVm(object : StubApi() {
+            override suspend fun share(id: String, body: ShareIn): ShareOut =
+                throw ApiException(400, "请修改备注", shareRejected = true)
+            override suspend fun appealShare(id: String, body: AppealIn) {
+                messages.add(body.message)
+            }
+        })
+        vm.pick("PUBLIC")
+        vm.generate()
+        assertTrue((vm.state.value.result as ShareResult.Error).rejected)
+        vm.submitAppeal("  ")
+        vm.submitAppeal("  地名被误判  ")
+        vm.submitAppeal("第二次")
+        assertEquals(listOf("地名被误判"), messages)
+        assertTrue(vm.state.value.appealSent)
+    }
+
     @Test fun `share link uses SHARE_BASE_URL origin not API origin`() {
         val vm = imageVm(FakeApi(ShareOut("PUBLIC", "/t/tok123")))
         vm.pick("PUBLIC"); vm.generate()
@@ -46,7 +89,7 @@ class ShareViewModelTest {
                 "【旅行牛牛 旅行轨迹分享】",
                 url,
                 "点击这个链接，打开网页可以直接查看轨迹。",
-                "复制这条消息，打开旅行牛牛 App 即可查看并保存这条轨迹",
+                "复制这条消息，在旅行牛牛 App 的「分享给我的」中点击「+」并粘贴，即可查看并保存轨迹。",
             ),
             buildShareText(url).lines(),
         )
