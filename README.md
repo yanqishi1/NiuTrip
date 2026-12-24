@@ -8,7 +8,8 @@
 - Android SDK 34
 - Android Studio Hedgehog 或更高版本
 - 高德组合 SDK 11.2.100（含地图、定位与搜索，支持 16KB page size）
-- 默认连接部署在 `https://niutrip.gyberpunk123.asia/` 的后端
+- Debug 默认连接 `https://niutrip.gyberpunk123.asia/`，可在登录页或「我的」切换。请先结束记录，确认后重新打开应用。两个环境分别保存会话、离线队列和错误报告。
+- Release 固定连接 `https://niutrip.gyberpunk.cn/`，不显示切换入口。GitHub 标签工作流目前发布 Debug 包。
 
 在 `android/gradle.properties` 或用户级 `~/.gradle/gradle.properties` 中配置高德 Key：
 
@@ -16,7 +17,7 @@
 AMAP_KEY=your_android_amap_key
 ```
 
-API 地址与分享链接域名默认使用线上服务。本地联调时，可以改为后端所在机器的局域网 IP（模拟器也能访问宿主机局域网 IP，覆盖后两者通用）：
+Debug 的 API 地址与分享链接域名可以覆盖。本地联调时，可以改为后端所在机器的局域网 IP（模拟器也能访问宿主机局域网 IP，覆盖后两者通用）：
 
 ```properties
 API_BASE_URL=http://192.168.1.100:8000/api/

@@ -18,7 +18,7 @@ sealed interface AuthSubmitState { data object Idle : AuthSubmitState; data obje
 data class LoginState(
     val mode: AuthMode = AuthMode.LOGIN, val identifier: String = "", val username: String = "",
     val password: String = "", val confirmPassword: String = "", val emailCode: String = "", val smsCode: String = "",
-    val acceptedPolicies: Boolean = false,
+    val acceptedPolicies: Boolean = false, val showPolicyPrompt: Boolean = false,
     val loginMethod: LoginMethod = LoginMethod.PASSWORD,
     val sendingCode: Boolean = false, val codeMessage: String? = null, val codeError: String? = null,
     val retryAt: Map<String, Long> = emptyMap(), val clock: Long = 0,
@@ -38,7 +38,7 @@ class LoginViewModel(private val repository: AuthRepository) : ViewModel() {
     private var countdown: Job? = null
     fun setMode(mode: AuthMode) = _state.update {
         if (it.submit is AuthSubmitState.Loading || it.sendingCode || it.mode == mode) it
-        else it.copy(mode = mode, smsCode = "", emailCode = "", codeMessage = null, codeError = null, submit = AuthSubmitState.Idle)
+        else it.copy(mode = mode, showPolicyPrompt = false, smsCode = "", emailCode = "", codeMessage = null, codeError = null, submit = AuthSubmitState.Idle)
     }
     fun setLoginMethod(method: LoginMethod) = _state.update {
         if (it.submit is AuthSubmitState.Loading || it.sendingCode || it.loginMethod == method) it
@@ -46,10 +46,17 @@ class LoginViewModel(private val repository: AuthRepository) : ViewModel() {
     }
     fun setIdentifier(value: String) = _state.update {
         val changed = value.trim().lowercase() != it.identifier.trim().lowercase()
-        it.copy(identifier = value, emailCode = if (changed) "" else it.emailCode,
+        it.copy(identifier = value, showPolicyPrompt = false, emailCode = if (changed) "" else it.emailCode,
             smsCode = if (changed) "" else it.smsCode, codeMessage = null, codeError = null)
     }
-    fun acceptPolicies(accepted: Boolean) = _state.update { it.copy(acceptedPolicies = accepted) }
+    fun acceptPolicies(accepted: Boolean) = _state.update { it.copy(acceptedPolicies = accepted, showPolicyPrompt = false) }
+    fun dismissPolicyPrompt() = _state.update { it.copy(showPolicyPrompt = false) }
+    fun agreeAndSendCode() {
+        if (!_state.value.showPolicyPrompt) return
+        acceptPolicies(true)
+        sendCode()
+    }
+
     fun setUsername(value: String) = _state.update { it.copy(username = value) }
     fun setPassword(value: String) = _state.update { it.copy(password = value) }
     fun setConfirmPassword(value: String) = _state.update { it.copy(confirmPassword = value) }
@@ -58,15 +65,19 @@ class LoginViewModel(private val repository: AuthRepository) : ViewModel() {
 
     fun sendCode() {
         val current = _state.value
-        if (current.mode == AuthMode.REGISTER && !current.acceptedPolicies) return
         if (!current.needsCode || current.sendingCode || current.submit is AuthSubmitState.Loading) return
+        if ((current.retryAt[current.codeKey] ?: 0) > SystemClock.elapsedRealtime()) return
+        if (current.mode == AuthMode.REGISTER && !current.acceptedPolicies) {
+            _state.update { it.copy(showPolicyPrompt = true) }
+            return
+        }
         val identifier = current.identifier.trim().lowercase()
-        val hint = if (current.smsLogin && '@' in identifier) "请输入正确的手机号（11 位，1 开头）"
+        val hint = if (current.mode == AuthMode.REGISTER && identifier.isEmpty()) "请先填写手机号或邮箱"
+            else if (current.smsLogin && '@' in identifier) "请输入正确的手机号（11 位，1 开头）"
             else AuthValidation.identifierError(identifier)
         if (hint != null) {
             _state.update { it.copy(codeError = hint) }; return
         }
-        if ((current.retryAt[current.codeKey] ?: 0) > SystemClock.elapsedRealtime()) return
         _state.update { it.copy(sendingCode = true, codeError = null, codeMessage = null) }
         viewModelScope.launch {
             val result = if (current.emailRegistration) repository.sendEmailCode(identifier)

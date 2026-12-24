@@ -18,7 +18,7 @@ class AccountDeletion(
     private val tokens: TokenStore,
     private val db: AppDatabase,
 ) {
-    private val prefs = app.getSharedPreferences("account_cleanup", Context.MODE_PRIVATE)
+    private val prefs = app.getSharedPreferences(com.niutrip.app.Environment.storage("account_cleanup"), Context.MODE_PRIVATE)
     val pendingCleanup get() = prefs.getBoolean("confirmed", false)
 
     suspend fun delete(password: String) = withContext(Dispatchers.IO + NonCancellable) {

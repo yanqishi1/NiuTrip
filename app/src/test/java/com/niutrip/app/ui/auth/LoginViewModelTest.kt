@@ -63,6 +63,27 @@ class LoginViewModelTest {
         }
     }
 
+    @Test fun registrationCodeRequiresExplicitConfirmation() {
+        for (identifier in listOf("new@example.com", "13800138000")) {
+            val api = AuthApi()
+            val vm = makeVm(api)
+            vm.setIdentifier(identifier)
+            vm.acceptPolicies(false)
+            vm.sendCode()
+            assertTrue(vm.state.value.showPolicyPrompt)
+            vm.dismissPolicyPrompt()
+            assertFalse(vm.state.value.acceptedPolicies)
+            assertTrue(api.sentEmails.isEmpty() && api.sentSms.isEmpty())
+            vm.sendCode()
+            vm.agreeAndSendCode()
+            assertTrue(vm.state.value.acceptedPolicies)
+            assertFalse(vm.state.value.showPolicyPrompt)
+            vm.sendCode()
+            assertEquals(1, api.sentEmails.size + api.sentSms.size)
+            assertTrue(vm.state.value.resendSeconds > 0)
+        }
+    }
+
     @Test fun registrationRequiresAgreement() {
         val api = AuthApi()
         val vm = makeVm(api)

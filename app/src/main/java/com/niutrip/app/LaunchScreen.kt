@@ -68,7 +68,7 @@ private val launchClient by lazy {
 }
 
 private suspend fun fetchLaunchAd(): LaunchAd? = withContext(Dispatchers.IO) {
-    val base = BuildConfig.API_BASE_URL
+    val base = com.niutrip.app.Environment.api
     runCatching {
         val request = Request.Builder().url(base + "ios/launch/").header("Cache-Control", "no-cache").build()
         val call = launchClient.newCall(request)

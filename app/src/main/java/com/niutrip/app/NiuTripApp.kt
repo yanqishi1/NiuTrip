@@ -42,6 +42,8 @@ class NiuTripApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        Environment.initialize(this)
+        Diagnostics.install(this)
         AMapLocationClient.updatePrivacyShow(this, true, true)
         AMapLocationClient.updatePrivacyAgree(this, true)
         container = AppContainer(this)
@@ -96,7 +98,7 @@ class NiuTripApp : Application(), ImageLoaderFactory {
         }
         .diskCache {
             DiskCache.Builder()
-                .directory(cacheDir.resolve("coil_image_cache"))
+                .directory(cacheDir.resolve(com.niutrip.app.Environment.storage("coil_image_cache")))
                 .maxSizeBytes(IMAGE_DISK_CACHE_BYTES)
                 .build()
         }
@@ -128,7 +130,7 @@ class AppContainer(private val app: Application) {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     var launchFinished = false
     val tokenStore = TokenStore(app)
-    val db: AppDatabase = Room.databaseBuilder(app, AppDatabase::class.java, "niutrip.db")
+    val db: AppDatabase = Room.databaseBuilder(app, AppDatabase::class.java, com.niutrip.app.Environment.storage("niutrip.db"))
         .addMigrations(MIGRATION_2_3, MIGRATION_3_4, com.niutrip.app.data.local.MIGRATION_4_5)
         // v1→v2 无真实迁移（历史版本依赖破坏性回退），仅对最老版本保留该行为；
         // 2→3→4 必须走真实迁移（方案 §6.3 禁止 destructive migration）
@@ -137,9 +139,9 @@ class AppContainer(private val app: Application) {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val client = OkHttpClient.Builder()
         .addInterceptor(AuthInterceptor(tokenStore))
-        .addInterceptor(HttpLoggingInterceptor().apply { level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE })
+        .addInterceptor(HttpLoggingInterceptor().apply { level = if (BuildConfig.DEBUG && !Environment.production) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE })
         .build()
-    val api: ApiService = Retrofit.Builder().baseUrl(BuildConfig.API_BASE_URL).client(client)
+    val api: ApiService = Retrofit.Builder().baseUrl(com.niutrip.app.Environment.api).client(client)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType())).build().create(ApiService::class.java)
     val accountDeletion = com.niutrip.app.data.AccountDeletion(app, api, tokenStore, db)
     val cleanup = kotlinx.coroutines.flow.MutableStateFlow(if (accountDeletion.pendingCleanup) Cleanup.BUSY else Cleanup.READY)

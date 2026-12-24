@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.niutrip.app.BuildConfig
 import com.niutrip.app.data.remote.*
 import com.niutrip.app.ui.theme.*
 import kotlinx.coroutines.CancellationException
@@ -30,7 +29,7 @@ fun LegalLink(label: String, path: String) {
     val handler = LocalUriHandler.current
     val context = LocalContext.current
     TextButton(onClick = {
-        runCatching { handler.openUri(BuildConfig.SHARE_BASE_URL.trimEnd('/') + "/$path/") }
+        runCatching { handler.openUri(com.niutrip.app.Environment.share.trimEnd('/') + "/$path/") }
             .onFailure { Toast.makeText(context, "无法打开网页", Toast.LENGTH_SHORT).show() }
     }, contentPadding = PaddingValues(horizontal = 6.dp)) {
         Text(label, color = Green700, style = MaterialTheme.typography.bodySmall)

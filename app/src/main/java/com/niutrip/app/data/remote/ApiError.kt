@@ -22,4 +22,12 @@ suspend fun <T> apiCall(block: suspend () -> T): T = try {
     val retryAfter = runCatching { obj?.get("retry_after")?.jsonPrimitive?.intOrNull }.getOrNull()
     val rejected = runCatching { obj?.get("code")?.jsonPrimitive?.contentOrNull }.getOrNull() == "SHARE_REJECTED"
     throw ApiException(error.code(), detail ?: "请求失败（${error.code()}）", retryAfter, rejected)
+} catch (error: kotlinx.serialization.SerializationException) {
+    com.niutrip.app.Diagnostics.record("decode", "InvalidResponse", error = error)
+    throw error
+} catch (error: RuntimeException) {
+    if (error !is kotlinx.coroutines.CancellationException) {
+        com.niutrip.app.Diagnostics.record("runtime", error.javaClass.simpleName, error = error)
+    }
+    throw error
 }

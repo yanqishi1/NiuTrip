@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class TokenStore(context: Context) {
-    private val prefs = context.getSharedPreferences("niutrip_auth", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(com.niutrip.app.Environment.storage("niutrip_auth"), Context.MODE_PRIVATE)
     private val _session = MutableStateFlow(prefs.getString(KEY, null))
     val session = _session.asStateFlow()
     private val _avatarUrl = MutableStateFlow(prefs.getString(AVATAR_KEY, null))

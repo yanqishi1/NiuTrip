@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
                         consumeToken = { pendingToken.value = null },
                     )
                     NoticeBanner(container)
+                    ErrorPrompt()
                 }
             }
         }

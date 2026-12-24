@@ -30,7 +30,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import com.niutrip.app.BuildConfig
-import com.niutrip.app.ui.common.BlockedUsersDialog
 import com.niutrip.app.ui.common.DeleteAccountDialog
 import com.niutrip.app.ui.common.LegalLinks
 import com.niutrip.app.R
@@ -43,10 +42,10 @@ import com.niutrip.app.ui.create.AndroidPermissionChecker
 import com.niutrip.app.ui.create.requestBatteryWhitelist
 import com.niutrip.app.ui.theme.*
 
-private enum class ProfileDialog { RENAME, PASSWORD, BINDING, LOGOUT, BLOCKS, DELETE }
+private enum class ProfileDialog { RENAME, PASSWORD, BINDING, LOGOUT, DELETE }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun ProfileScreen(viewModel: ProfileViewModel, api: com.niutrip.app.data.remote.ApiService, onLogout: () -> Unit) {
+@Composable fun ProfileScreen(viewModel: ProfileViewModel, onLogout: () -> Unit) {
     val state by viewModel.state.collectAsState(); val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val permissionChecker = remember(context) { AndroidPermissionChecker(context) }
@@ -101,7 +100,7 @@ private enum class ProfileDialog { RENAME, PASSWORD, BINDING, LOGOUT, BLOCKS, DE
                 ActionRow("手机号 / 邮箱", state.user?.phone ?: state.user?.email ?: "未绑定", Icons.Outlined.AlternateEmail) { dialog = ProfileDialog.BINDING }
                 ActionRow("修改密码", "", Icons.Outlined.Lock) { dialog = ProfileDialog.PASSWORD }
             }
-            ActionRow("已屏蔽的用户", "", Icons.Outlined.Block) { dialog = ProfileDialog.BLOCKS }
+            com.niutrip.app.EnvironmentButton()
             LegalLinks()
             OutlinedButton({ dialog = ProfileDialog.LOGOUT }, Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = Danger)) { Icon(Icons.AutoMirrored.Filled.Logout, null); Spacer(Modifier.width(8.dp)); Text("退出登录") }
             TextButton({ viewModel.resetDeletionError(); dialog = ProfileDialog.DELETE }, Modifier.fillMaxWidth()) {
@@ -126,7 +125,6 @@ private enum class ProfileDialog { RENAME, PASSWORD, BINDING, LOGOUT, BLOCKS, DE
     androidx.activity.compose.BackHandler(state.deleting) {}
     LaunchedEffect(state.deleted) { if (state.deleted) onLogout() }
     when (dialog) {
-        ProfileDialog.BLOCKS -> BlockedUsersDialog(api) { dialog = null }
         ProfileDialog.DELETE -> DeleteAccountDialog(state.deleting, state.deletionError, { dialog = null }, viewModel::deleteAccount)
         ProfileDialog.RENAME -> TextInputDialog("修改用户名", state.user?.username.orEmpty(), { dialog = null }) { viewModel.rename(it); dialog = null }
         ProfileDialog.PASSWORD -> PasswordDialog({ dialog = null }) { old, new -> viewModel.changePassword(old, new); dialog = null }

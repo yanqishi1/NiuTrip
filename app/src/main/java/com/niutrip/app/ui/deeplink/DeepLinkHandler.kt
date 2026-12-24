@@ -1,11 +1,10 @@
 package com.niutrip.app.ui.deeplink
 
 import android.net.Uri
-import com.niutrip.app.BuildConfig
 
 object DeepLinkHandler {
     fun parse(data: Uri?): String? {
-        if (data?.scheme != "https" || data.host !in setOf("niutrip.cn", BuildConfig.SITE_HOST)) return null
+        if (data?.scheme != "https" || data.host !in setOf("niutrip.cn", com.niutrip.app.Environment.host)) return null
         return parseTrackUri(data)
     }
 
@@ -15,7 +14,11 @@ object DeepLinkHandler {
     fun parseSharedText(text: CharSequence?): String? = WEB_URL.findAll(text?.toString().orEmpty())
         .mapNotNull { match ->
             val candidate = match.value.trimEnd('.', ',', ';', ')', ']', '}', '。', '，')
-            parseTrackUri(Uri.parse(candidate))
+            val uri = Uri.parse(candidate)
+            val host = uri.host?.lowercase()
+            // Never forward a known share token to the other environment.
+            if (host in setOf(com.niutrip.app.BuildConfig.PRODUCTION_HOST, "niutrip.gyberpunk123.asia")
+                && host != com.niutrip.app.Environment.host) null else parseTrackUri(uri)
         }
         .firstOrNull()
 

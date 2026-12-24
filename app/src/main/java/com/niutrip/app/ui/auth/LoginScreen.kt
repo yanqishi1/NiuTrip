@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.niutrip.app.R
+import com.niutrip.app.ui.common.LegalLink
 import com.niutrip.app.ui.theme.*
 
 @Composable fun LoginScreen(viewModel: LoginViewModel, onSuccess: () -> Unit) {
@@ -36,7 +38,20 @@ import com.niutrip.app.ui.theme.*
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     val busy = state.submit is AuthSubmitState.Loading || state.sendingCode
     LaunchedEffect(state.submit) { if (state.submit == AuthSubmitState.Success) onSuccess() }
-    Scaffold(bottomBar = { com.niutrip.app.ui.common.LegalLinks() }) { padding ->
+    if (state.showPolicyPrompt) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissPolicyPrompt,
+            title = { Text("用户协议与隐私政策") },
+            text = { Text("获取注册验证码前，请阅读并同意《用户协议》和《隐私政策》。同意后将自动勾选并发送验证码。") },
+            confirmButton = { TextButton(viewModel::agreeAndSendCode) { Text("同意并发送") } },
+            dismissButton = { TextButton(viewModel::dismissPolicyPrompt) { Text("取消") } },
+        )
+    }
+    Scaffold(bottomBar = { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        com.niutrip.app.EnvironmentButton()
+        if (state.mode == AuthMode.REGISTER) LegalLink("联系支持", "support")
+        else com.niutrip.app.ui.common.LegalLinks()
+    } }) { padding ->
         Column(
             Modifier.fillMaxSize().background(Background).padding(padding).imePadding().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -84,30 +99,6 @@ import com.niutrip.app.ui.theme.*
                         if (state.emailRegistration) Icons.Outlined.Email else Icons.Outlined.PhoneAndroid,
                         keyboardType = if (state.smsLogin) KeyboardType.Phone else KeyboardType.Email,
                         error = identifierHint)
-                    if (state.needsCode) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AuthField(if (state.emailRegistration) state.emailCode else state.smsCode,
-                                { if (state.emailRegistration) viewModel.setEmailCode(it) else viewModel.setSmsCode(it) },
-                                if (state.emailRegistration) "邮箱验证码" else "短信验证码",
-                                if (state.emailRegistration) Icons.Outlined.Email else Icons.Outlined.Sms,
-                                keyboardType = KeyboardType.Number,
-                                trailing = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        VerticalDivider(Modifier.height(20.dp), color = Line)
-                                        TextButton(viewModel::sendCode,
-                                            modifier = Modifier.width(106.dp).height(48.dp),
-                                            contentPadding = PaddingValues(horizontal = 4.dp),
-                                            enabled = (state.mode == AuthMode.LOGIN || state.acceptedPolicies) && state.identifier.isNotBlank() && !busy && state.resendSeconds == 0 && identifierHint == null,
-                                            colors = ButtonDefaults.textButtonColors(contentColor = Green700, disabledContentColor = Muted)) {
-                                            Text(if (state.sendingCode) "发送中" else if (state.resendSeconds > 0) "${state.resendSeconds} 秒后重发" else "获取验证码",
-                                                fontSize = 12.sp, maxLines = 1)
-                                        }
-                                    }
-                                })
-                            state.codeMessage?.let { Text(it, color = Green700, fontSize = 12.sp) }
-                            state.codeError?.let { Text(it, color = Danger, fontSize = 12.sp) }
-                        }
-                    }
                     val visibilityToggle: @Composable () -> Unit = {
                         IconButton({ passwordVisible = !passwordVisible }) {
                             Icon(if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
@@ -124,11 +115,33 @@ import com.niutrip.app.ui.theme.*
                             secure = true, visible = passwordVisible, trailing = visibilityToggle,
                             error = if (mismatch) "两次输入的密码不一致" else null)
                     }
-                    if (state.mode == AuthMode.REGISTER) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("我已阅读并同意用户协议和隐私政策", Modifier.weight(1f), fontSize = 13.sp)
-                            Switch(state.acceptedPolicies, viewModel::acceptPolicies, enabled = !busy)
+                    if (state.needsCode) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AuthField(if (state.emailRegistration) state.emailCode else state.smsCode,
+                                { if (state.emailRegistration) viewModel.setEmailCode(it) else viewModel.setSmsCode(it) },
+                                if (state.emailRegistration) "邮箱验证码" else "短信验证码",
+                                if (state.emailRegistration) Icons.Outlined.Email else Icons.Outlined.Sms,
+                                keyboardType = KeyboardType.Number,
+                                trailing = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        VerticalDivider(Modifier.height(20.dp), color = Line)
+                                        TextButton(viewModel::sendCode,
+                                            modifier = Modifier.width(106.dp).height(48.dp),
+                                            contentPadding = PaddingValues(horizontal = 4.dp),
+                                            enabled = !busy && state.resendSeconds == 0 &&
+                                                (state.mode == AuthMode.REGISTER || (state.identifier.isNotBlank() && identifierHint == null)),
+                                            colors = ButtonDefaults.textButtonColors(contentColor = Green700, disabledContentColor = Muted)) {
+                                            Text(if (state.sendingCode) "发送中" else if (state.resendSeconds > 0) "${state.resendSeconds} 秒后重发" else "获取验证码",
+                                                fontSize = 12.sp, maxLines = 1)
+                                        }
+                                    }
+                                })
+                            state.codeMessage?.let { Text(it, color = Green700, fontSize = 12.sp) }
+                            state.codeError?.let { Text(it, color = Danger, fontSize = 12.sp) }
                         }
+                    }
+                    if (state.mode == AuthMode.REGISTER) {
+                        RegistrationPolicies(state.acceptedPolicies, !busy, viewModel::acceptPolicies)
                     }
                     (state.submit as? AuthSubmitState.Error)?.message?.let { Text(it, color = Danger, fontSize = 12.sp) }
                     Button(viewModel::submit, Modifier.padding(top = 8.dp).fillMaxWidth().height(52.dp), enabled = !busy && (state.mode == AuthMode.LOGIN || state.acceptedPolicies),
@@ -142,6 +155,22 @@ import com.niutrip.app.ui.theme.*
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RegistrationPolicies(accepted: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth()) {
+        Row(Modifier.toggleable(accepted, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
+            .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(accepted, onCheckedChange = null, enabled = enabled,
+                colors = CheckboxDefaults.colors(checkedColor = Green500))
+            Spacer(Modifier.width(6.dp))
+            Text("我已阅读并同意", fontSize = 13.sp)
+        }
+        LegalLink("《用户协议》", "terms")
+        LegalLink("《隐私政策》", "privacy")
     }
 }
 

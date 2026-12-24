@@ -112,7 +112,7 @@ class TrackRecordingService : Service() {
         private const val NOTIFICATION_ID = 4102
         private const val RESTART_REQUEST_CODE = 4103
         private const val RESTART_DELAY_MS = 5_000L
-        private const val PREFS = "recording_service"
+        private val PREFS get() = com.niutrip.app.Environment.storage("recording_service")
         private const val ACTIVE_ID = "active_track_id"
         private const val ACTIVE_NAME = "active_track_name"
         private const val ACTIVE_MODE = "active_track_mode"

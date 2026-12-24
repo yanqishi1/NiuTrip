@@ -44,6 +44,9 @@ class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
         }.build()
         // An optional report must never sign out a user, including after an account switch.
         return chain.proceed(request).also {
+            if (it.code in 500..599) {
+                com.niutrip.app.Diagnostics.record("server", it.code.toString(), request.url.encodedPath)
+            }
             if (it.code == 401 && !request.url.encodedPath.endsWith(ACTIVITY) &&
                 request.header("Authorization") == "Token ${tokens.token}") tokens.clear()
         }

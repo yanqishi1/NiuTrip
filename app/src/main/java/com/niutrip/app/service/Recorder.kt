@@ -110,7 +110,12 @@ class Recorder(
         val time = if (location.timeMillis > 0) location.timeMillis else clock()
         val point = PendingPointEntity(trackId = trackId, pointId = businessId(), lon = location.lon,
             lat = location.lat, time = time, source = "AUTO", createdAt = clock())
-        dao.insert(point)
+        try {
+            dao.insert(point)
+        } catch (failure: android.database.sqlite.SQLiteException) {
+            com.niutrip.app.Diagnostics.record("runtime", "RecordingWriteFailed", "/api/tracks/", failure)
+            throw failure
+        }
         onPendingPointStored(point)
         onPointStored(if (location.timeMillis == time) location else location.copy(timeMillis = time))
     }

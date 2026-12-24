@@ -2,7 +2,6 @@ package com.niutrip.app.ui.share
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.niutrip.app.BuildConfig
 import com.niutrip.app.data.remote.AppealIn
 import com.niutrip.app.data.remote.ApiException
 import com.niutrip.app.data.remote.ApiService
@@ -117,7 +116,7 @@ class ShareViewModel(
                     _state.update { it.copy(warning = "部分轨迹点尚未上传，链接可能缺少这些点；轨迹图片仍可包含本地点") }
                 }
                 val response = apiCall { api.share(trackId, ShareIn(mode)) }
-                _state.update { it.copy(appealSent = false, result = ShareResult.Done(response.share_mode, response.share_url?.let { path -> BuildConfig.SHARE_BASE_URL + path }),
+                _state.update { it.copy(appealSent = false, result = ShareResult.Done(response.share_mode, response.share_url?.let { path -> com.niutrip.app.Environment.share + path }),
                     track = it.track?.copy(share_mode = response.share_mode)) }
             } catch (error: CancellationException) {
                 throw error

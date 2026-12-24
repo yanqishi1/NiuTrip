@@ -146,7 +146,7 @@ private data class Tab(val label: String, val route: String, val icon: ImageVect
             }
             composable(Routes.PROFILE) {
                 val vm: ProfileViewModel = viewModel(factory = ViewModelFactory { ProfileViewModel(container.api, container.tokenStore, ImageCompressor(nav.context), container::deleteAccount) })
-                ProfileScreen(vm, container.api) { TrackRecordingService.stop(nav.context) }
+                ProfileScreen(vm) { TrackRecordingService.stop(nav.context) }
             }
         }
     }
